@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Asystent AI do przeszukiwania dokumentacji i plików PDF (RAG) z dokładnymi cytowaniami numerów stron oraz ochroną Rate Limiting.">
+  <title>Asystent Dokumentacji PDF — RAG z cytowaniem stron</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:ital,wght@0,500;0,600;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <!-- Static SVG Icon Sprite (used via <use> without any innerHTML in JS) -->
+  <svg xmlns="http://www.w3.org/2000/svg" class="svg-sprite" aria-hidden="true">
+    <defs>
+      <symbol id="icon-doc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+        <polyline points="14 2 14 8 20 8"/>
+        <line x1="8" y1="13" x2="16" y2="13"/>
+        <line x1="8" y1="17" x2="13" y2="17"/>
+      </symbol>
+      <symbol id="icon-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="17 8 12 3 7 8"/>
+        <line x1="12" y1="3" x2="12" y2="15"/>
+      </symbol>
+      <symbol id="icon-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="3 6 5 6 21 6"/>
+        <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+        <path d="M10 11v6"/>
+        <path d="M14 11v6"/>
+        <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+      </symbol>
+      <symbol id="icon-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="22" y1="2" x2="11" y2="13"/>
+        <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+      </symbol>
+      <symbol id="icon-sliders" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="4" y1="21" x2="4" y2="14"/>
+        <line x1="4" y1="10" x2="4" y2="3"/>
+        <line x1="12" y1="21" x2="12" y2="12"/>
+        <line x1="12" y1="8" x2="12" y2="3"/>
+        <line x1="20" y1="21" x2="20" y2="16"/>
+        <line x1="20" y1="12" x2="20" y2="3"/>
+        <line x1="1" y1="14" x2="7" y2="14"/>
+        <line x1="9" y1="8" x2="15" y2="8"/>
+        <line x1="17" y1="16" x2="23" y2="16"/>
+      </symbol>
+      <symbol id="icon-check-circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+        <polyline points="22 4 12 14.01 9 11.01"/>
+      </symbol>
+      <symbol id="icon-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10"/>
+        <line x1="12" y1="8" x2="12" y2="12"/>
+        <line x1="12" y1="16" x2="12.01" y2="16"/>
+      </symbol>
+      <symbol id="icon-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10"/>
+        <polyline points="12 6 12 12 16 14"/>
+      </symbol>
+      <symbol id="icon-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="6 9 12 15 18 9"/>
+      </symbol>
+      <symbol id="icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="18" y1="6" x2="6" y2="18"/>
+        <line x1="6" y1="6" x2="18" y2="18"/>
+      </symbol>
+      <symbol id="icon-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="3" y1="6" x2="21" y2="6"/>
+        <line x1="3" y1="12" x2="21" y2="12"/>
+        <line x1="3" y1="18" x2="21" y2="18"/>
+      </symbol>
+      <symbol id="icon-bookmark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>
+      </symbol>
+      <symbol id="icon-sparkles" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
+        <path d="M5 17l.7 1.8L7.5 19.5l-1.8.7L5 22l-.7-1.8-1.8-.7 1.8-.7L5 17z"/>
+      </symbol>
+      <symbol id="icon-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+      </symbol>
+      <symbol id="icon-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+      </symbol>
+      <symbol id="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+        <circle cx="12" cy="12" r="3"/>
+      </symbol>
+    </defs>
+  </svg>
+
+  <div class="app-shell">
+    <!-- Top Header Bar -->
+    <header class="topbar" role="banner">
+      <div class="topbar-left">
+        <button
+          type="button"
+          id="mobile-sidebar-toggle"
+          class="icon-btn mobile-only"
+          aria-label="Otwórz bazę dokumentów"
+          aria-controls="documents-sidebar"
+          aria-expanded="false"
+        >
+          <svg class="icon" aria-hidden="true"><use href="#icon-menu"></use></svg>
+          <span class="mobile-doc-count" id="mobile-doc-count">0</span>
+        </button>
+
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg class="icon icon-brand"><use href="#icon-doc"></use></svg>
+          </div>
+          <div class="brand-copy">
+            <h1 class="brand-title">Asystent Dokumentacji PDF</h1>
+            <p class="brand-subtitle">Wyszukiwanie RAG z cytowaniem dokładnych stron</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <!-- Active Mode Pill -->
+        <div class="mode-pill mode-demo" id="header-mode-pill" title="Aktywny silnik odpowiedzi">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="header-mode-label">Tryb Demo</span>
+        </div>
+
+        <!-- Live Rate Limit Badge -->
+        <div
+          class="rate-badge"
+          id="header-rate-badge"
+          role="status"
+          aria-live="polite"
+          title="Pozostała liczba zapytań w oknie minutowym"
+        >
+          <div class="rate-badge-top">
+            <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-clock"></use></svg>
+            <span id="header-rate-text" class="mono-num">Limit: --/-- na min.</span>
+          </div>
+          <div class="rate-progress-track" aria-hidden="true">
+            <div class="rate-progress-fill" id="header-rate-fill" style="width: 100%;"></div>
+          </div>
+        </div>
+
+        <!-- API Settings Drawer Toggle -->
+        <button
+          type="button"
+          id="api-settings-toggle"
+          class="btn btn-secondary btn-header-settings"
+          aria-controls="api-settings-drawer"
+          aria-expanded="false"
+        >
+          <svg class="icon icon-sm" aria-hidden="true"><use href="#icon-sliders"></use></svg>
+          <span>Ustawienia API</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Backdrop for Mobile Sidebar & API Settings Drawer -->
+    <div class="overlay-backdrop" id="overlay-backdrop" hidden></div>
+
+    <!-- Main Workspace Layout -->
+    <div class="workspace-grid">
+      <!-- Left Sidebar: Baza dokumentów -->
+      <aside class="sidebar" id="documents-sidebar" aria-label="Baza dokumentów">
+        <div class="sidebar-header">
+          <div class="sidebar-heading-row">
+            <h2 class="sidebar-title">Baza dokumentów</h2>
+            <span class="count-chip mono-num" id="sidebar-stats-chip">0 PDF</span>
+          </div>
+          <button
+            type="button"
+            id="mobile-sidebar-close"
+            class="icon-btn mobile-only"
+            aria-label="Zamknij panel dokumentów"
+          >
+            <svg class="icon" aria-hidden="true"><use href="#icon-close"></use></svg>
+          </button>
+        </div>
+
+        <div class="sidebar-scroll">
+          <!-- PDF Upload Dropzone -->
+          <section class="sidebar-section" aria-label="Wgrywanie plików PDF">
+            <div
+              class="dropzone"
+              id="pdf-dropzone"
+              tabindex="0"
+              role="button"
+              aria-label="Upuść plik PDF lub kliknij, aby wybrać z dysku"
+            >
+              <input
+                type="file"
+                id="pdf-file-input"
+                accept=".pdf,application/pdf"
+                class="sr-only"
+              >
+              <div class="dropzone-icon" aria-hidden="true">
+                <svg class="icon"><use href="#icon-upload"></use></svg>
+              </div>
+              <p class="dropzone-title">Wgraj własny plik PDF</p>
+              <p class="dropzone-hint">Upuść tutaj lub kliknij · tylko .pdf, maks. 10 MB</p>
+            </div>
+
+            <!-- Upload progress feedback -->
+            <div class="upload-progress" id="upload-progress" hidden>
+              <div class="upload-progress-row">
+                <span id="upload-progress-label">Indeksowanie dokumentu...</span>
+                <span class="spinner" aria-hidden="true"></span>
+              </div>
+              <div class="upload-progress-bar">
+                <div class="upload-progress-bar-fill"></div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              id="load-samples-btn"
+              class="btn btn-outline btn-full"
+            >
+              <svg class="icon icon-sm" aria-hidden="true"><use href="#icon-folder"></use></svg>
+              <span>Załaduj przykładowe PDF</span>
+            </button>
+          </section>
+
+          <!-- Indexed Documents List -->
+          <section class="sidebar-section docs-section" aria-label="Zaindeksowane dokumenty">
+            <div class="docs-toolbar">
+              <span class="docs-scope-label" id="docs-scope-summary">Zakres: wszystkie dokumenty</span>
+              <button
+                type="button"
+                id="toggle-all-docs-btn"
+                class="link-btn"
+                hidden
+              >
+                Odznacz wszystko
+              </button>
+            </div>
+
+            <ul class="doc-list" id="documents-list" aria-live="polite">
+              <!-- Populated safely via DOM methods in app.js -->
+            </ul>
+
+            <div class="docs-empty" id="docs-empty-state" hidden>
+              <p class="docs-empty-title">Brak dokumentów w indeksie</p>
+              <p class="docs-empty-copy">Wgraj własny plik PDF lub załaduj przykładową dokumentację firmową powyżej.</p>
+            </div>
+          </section>
+
+          <!-- Collapsible Advanced Settings (BYOK + top_k) -->
+          <section class="sidebar-section" aria-label="Ustawienia zaawansowane">
+            <details class="advanced-panel" id="sidebar-advanced-details">
+              <summary class="advanced-summary">
+                <span class="advanced-summary-label">
+                  <svg class="icon icon-sm" aria-hidden="true"><use href="#icon-sliders"></use></svg>
+                  <span>Ustawienia zaawansowane</span>
+                </span>
+                <svg class="icon icon-sm chevron-icon" aria-hidden="true"><use href="#icon-chevron"></use></svg>
+              </summary>
+
+              <div class="advanced-body">
+                <div class="form-field">
+                  <div class="field-label-row">
+                    <label for="sidebar-topk-range" class="field-label">Liczba fragmentów (top_k)</label>
+                    <span class="field-value mono-num" id="sidebar-topk-value">4</span>
+                  </div>
+                  <input
+                    type="range"
+                    id="sidebar-topk-range"
+                    class="range-input"
+                    min="1"
+                    max="8"
+                    step="1"
+                    value="4"
+                  >
+                  <p class="field-help">Określa, ile najlepiej dopasowanych akapitów trafi do kontekstu odpowiedzi.</p>
+                </div>
+
+                <div class="form-field">
+                  <label for="sidebar-provider-select" class="field-label">Dostawca modelu (BYOK)</label>
+                  <select id="sidebar-provider-select" class="select-input">
+                    <option value="default">Domyślny serwera</option>
+                    <option value="demo">Tryb Demo (lokalna ekstrakcja)</option>
+                    <option value="gemini">Google Gemini API</option>
+                    <option value="openai">OpenAI API</option>
+                  </select>
+                </div>
+
+                <div class="form-field" id="sidebar-apikey-group" hidden>
+                  <label for="sidebar-apikey-input" class="field-label">Klucz API</label>
+                  <div class="input-with-action">
+                    <input
+                      type="password"
+                      id="sidebar-apikey-input"
+                      class="text-input"
+                      placeholder="Wklej swój klucz API..."
+                      autocomplete="off"
+                      spellcheck="false"
+                    >
+                    <button
+                      type="button"
+                      class="input-action-btn"
+                      id="sidebar-apikey-toggle"
+                      aria-label="Pokaż lub ukryj klucz API"
+                    >
+                      <svg class="icon icon-sm" aria-hidden="true"><use href="#icon-eye"></use></svg>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="privacy-note">
+                  <svg class="icon icon-sm" aria-hidden="true"><use href="#icon-shield"></use></svg>
+                  <p>Klucz API jest używany wyłącznie w bieżącej sesji przeglądarki i nigdy nie jest zapisywany na serwerze.</p>
+                </div>
+              </div>
+            </details>
+          </section>
+        </div>
+      </aside>
+
+      <!-- Main Q&A Workspace -->
+      <main class="main-stage" aria-label="Obszar pytań i odpowiedzi">
+        <!-- Dedicated Rate-Limit / 429 Countdown Banner -->
+        <div
+          class="rate-alert-banner"
+          id="rate-limit-banner"
+          role="alert"
+          aria-live="assertive"
+          hidden
+        >
+          <div class="rate-alert-content">
+            <div class="rate-alert-icon" aria-hidden="true">
+              <svg class="icon"><use href="#icon-alert"></use></svg>
+            </div>
+            <div class="rate-alert-text">
+              <p class="rate-alert-title" id="rate-alert-title">Przekroczono limit zapytań (HTTP 429)</p>
+              <p class="rate-alert-desc" id="rate-alert-desc">Ochrona przed nadużyciami zablokowała chwilowo wysyłanie kolejnych pytań.</p>
+            </div>
+            <div class="rate-alert-timer">
+              <span class="timer-label">Reset za</span>
+              <span class="timer-value mono-num" id="rate-alert-countdown">00 s</span>
+            </div>
+          </div>
+          <div class="rate-alert-bar-track" aria-hidden="true">
+            <div class="rate-alert-bar-fill" id="rate-alert-bar-fill" style="width: 100%;"></div>
+          </div>
+        </div>
+
+        <!-- Scrollable Conversation Feed -->
+        <div class="chat-scroll" id="chat-scroll">
+          <div class="chat-container">
+            <!-- Empty State with 4 Example Questions -->
+            <section class="empty-state" id="empty-state" aria-label="Przykładowe pytania">
+              <div class="empty-hero">
+                <h2 class="empty-heading">Zadaj pytanie swojej dokumentacji PDF</h2>
+                <p class="empty-lead">
+                  Asystent przeszukuje wyłącznie wgrane dokumenty i wskazuje dokładne źródło każdej odpowiedzi wraz z numerem strony i oryginalnym cytatem.
+                </p>
+              </div>
+
+              <div class="sample-questions-block">
+                <div class="sample-questions-header">
+                  <span class="sample-questions-label">Wypróbuj na przykładowych dokumentach</span>
+                </div>
+
+                <div class="prompt-grid" id="sample-prompts-grid">
+                  <button
+                    type="button"
+                    class="prompt-card"
+                    data-question="Ile kosztuje pakiet Enterprise i jaki ma SLA?"
+                  >
+                    <span class="prompt-card-tag">Cennik usług IT</span>
+                    <span class="prompt-card-text">Ile kosztuje pakiet Enterprise i jaki ma SLA?</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="prompt-card"
+                    data-question="Czy przysługuje rabat przy płatności rocznej?"
+                  >
+                    <span class="prompt-card-tag">Rabaty i płatności</span>
+                    <span class="prompt-card-text">Czy przysługuje rabat przy płatności rocznej?</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="prompt-card"
+                    data-question="Jakie są zasady pracy zdalnej i zgłaszania incydentów bezpieczeństwa?"
+                  >
+                    <span class="prompt-card-tag">Regulamin firmowy</span>
+                    <span class="prompt-card-text">Jakie są zasady pracy zdalnej i zgłaszania incydentów bezpieczeństwa?</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="prompt-card"
+                    data-question="W jakich godzinach działa wsparcie techniczne?"
+                  >
+                    <span class="prompt-card-tag">Wsparcie i gwarancja</span>
+                    <span class="prompt-card-text">W jakich godzinach działa wsparcie techniczne?</span>
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            <!-- Conversation Feed -->
+            <div class="conversation-toolbar" id="conversation-toolbar" hidden>
+              <span class="conversation-meta" id="conversation-meta">Historia bieżącej sesji</span>
+              <button type="button" id="reset-chat-btn" class="link-btn">Nowa rozmowa</button>
+            </div>
+
+            <div
+              class="messages-feed"
+              id="messages-feed"
+              role="log"
+              aria-live="polite"
+              aria-label="Historia pytań i odpowiedzi"
+            >
+              <!-- Message cards appended safely via DOM methods in app.js -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Sticky Bottom Prompt Composer -->
+        <div class="composer-dock">
+          <div class="composer-inner">
+            <form id="ask-form" class="composer-form" novalidate>
+              <div class="composer-meta-row">
+                <div class="composer-scope" id="composer-scope-indicator">
+                  <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-doc"></use></svg>
+                  <span id="composer-scope-text">Przeszukiwanie wszystkich dokumentów</span>
+                </div>
+                <div class="composer-right-meta">
+                  <span class="composer-rate-hint mono-num" id="composer-rate-hint">Pozostało: --/-- na min.</span>
+                  <span class="char-counter mono-num" id="char-counter">0 / 1000</span>
+                </div>
+              </div>
+
+              <div class="composer-input-row">
+                <label for="question-input" class="sr-only">Wpisz pytanie do dokumentacji PDF</label>
+                <textarea
+                  id="question-input"
+                  class="composer-textarea"
+                  rows="1"
+                  maxlength="1000"
+                  placeholder="Zadaj pytanie o zawartość dokumentów PDF… (Enter — wyślij, Shift+Enter — nowa linia)"
+                ></textarea>
+
+                <button
+                  type="submit"
+                  id="send-btn"
+                  class="btn btn-primary btn-send"
+                >
+                  <svg class="icon icon-sm" aria-hidden="true"><use href="#icon-send"></use></svg>
+                  <span id="send-btn-label">Wyślij</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <!-- Slide-Over API Settings Drawer -->
+    <aside
+      class="settings-drawer"
+      id="api-settings-drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="drawer-title"
+      hidden
+    >
+      <div class="drawer-header">
+        <div>
+          <h2 id="drawer-title" class="drawer-title">Ustawienia API i limitów</h2>
+          <p class="drawer-subtitle">Status serwera, konfiguracja BYOK oraz parametry RAG</p>
+        </div>
+        <button
+          type="button"
+          id="api-drawer-close"
+          class="icon-btn"
+          aria-label="Zamknij ustawienia API"
+        >
+          <svg class="icon" aria-hidden="true"><use href="#icon-close"></use></svg>
+        </button>
+      </div>
+
+      <div class="drawer-body">
+        <!-- Server & Rate Limit Status Card -->
+        <section class="drawer-card" aria-label="Status systemu">
+          <h3 class="drawer-section-title">Status serwera i indeksowania</h3>
+          <dl class="status-grid">
+            <div class="status-item">
+              <dt>Tryb serwera</dt>
+              <dd id="drawer-server-mode">—</dd>
+            </div>
+            <div class="status-item">
+              <dt>Model domyślny</dt>
+              <dd id="drawer-server-model" class="mono-num">—</dd>
+            </div>
+            <div class="status-item">
+              <dt>Zaindeksowane strony</dt>
+              <dd id="drawer-total-pages" class="mono-num">0</dd>
+            </div>
+            <div class="status-item">
+              <dt>Fragmenty (chunki)</dt>
+              <dd id="drawer-total-chunks" class="mono-num">0</dd>
+            </div>
+          </dl>
+
+          <div class="drawer-limits">
+            <div class="limit-meter">
+              <div class="limit-meter-row">
+                <span>Limit minutowy</span>
+                <span id="drawer-rate-minute" class="mono-num">-- / --</span>
+              </div>
+              <div class="rate-progress-track">
+                <div class="rate-progress-fill" id="drawer-rate-minute-fill" style="width: 100%;"></div>
+              </div>
+            </div>
+
+            <div class="limit-meter">
+              <div class="limit-meter-row">
+                <span>Limit dzienny</span>
+                <span id="drawer-rate-day" class="mono-num">-- / --</span>
+              </div>
+              <div class="rate-progress-track">
+                <div class="rate-progress-fill" id="drawer-rate-day-fill" style="width: 100%;"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Synchronized BYOK & top_k Form -->
+        <section class="drawer-card" aria-label="Konfiguracja modelu w sesji">
+          <h3 class="drawer-section-title">Własny klucz API (BYOK) i kontekst</h3>
+
+          <div class="form-field">
+            <label for="drawer-provider-select" class="field-label">Wybierz silnik odpowiedzi</label>
+            <select id="drawer-provider-select" class="select-input">
+              <option value="default">Domyślny serwera</option>
+              <option value="demo">Tryb Demo (bez klucza API)</option>
+              <option value="gemini">Google Gemini API</option>
+              <option value="openai">OpenAI API</option>
+            </select>
+          </div>
+
+          <div class="form-field" id="drawer-apikey-group" hidden>
+            <label for="drawer-apikey-input" class="field-label">Klucz API dla wybranego dostawcy</label>
+            <div class="input-with-action">
+              <input
+                type="password"
+                id="drawer-apikey-input"
+                class="text-input"
+                placeholder="Wklej swój klucz API..."
+                autocomplete="off"
+                spellcheck="false"
+              >
+              <button
+                type="button"
+                class="input-action-btn"
+                id="drawer-apikey-toggle"
+                aria-label="Pokaż lub ukryj klucz API"
+              >
+                <svg class="icon icon-sm" aria-hidden="true"><use href="#icon-eye"></use></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="form-field">
+            <div class="field-label-row">
+              <label for="drawer-topk-range" class="field-label">Liczba pobieranych fragmentów (top_k)</label>
+              <span class="field-value mono-num" id="drawer-topk-value">4</span>
+            </div>
+            <input
+              type="range"
+              id="drawer-topk-range"
+              class="range-input"
+              min="1"
+              max="8"
+              step="1"
+              value="4"
+            >
+            <p class="field-help">Większa wartość dostarcza szerszy kontekst przy złożonych pytaniach przekrojowych.</p>
+          </div>
+
+          <div class="privacy-note">
+            <svg class="icon icon-sm" aria-hidden="true"><use href="#icon-shield"></use></svg>
+            <p>Klucz używany tylko w bieżącej sesji w przeglądarce — nigdy nie jest zapisywany na serwerze, w bazie ani w localStorage.</p>
+          </div>
+
+          <div class="drawer-actions">
+            <button type="button" id="reset-settings-btn" class="btn btn-outline">Przywróć domyślne</button>
+            <button type="button" id="save-drawer-btn" class="btn btn-primary">Gotowe</button>
+          </div>
+        </section>
+      </div>
+    </aside>
+
+    <!-- Toast Notification Stack -->
+    <div class="toast-stack" id="toast-stack" aria-live="polite" aria-atomic="true"></div>
+  </div>
+
+  <script src="./demo_adapter.js" defer></script>
+  <script src="./app.js" defer></script>
+</body>
+</html>

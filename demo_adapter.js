@@ -1,0 +1,1104 @@
+(function (global) {
+  'use strict';
+
+  const MODEL_LABEL = 'LiveDemo (GitHub Pages · tryb przeglądarkowy)';
+  const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+  const LIMIT_PER_MINUTE = 10;
+  const LIMIT_PER_DAY = 100;
+  const CHUNK_SIZE = 650;
+  const CHUNK_OVERLAP = 120;
+
+  /* ==========================================================================
+     Exact Sample PDF Texts (synchronized 1:1 with scripts/generate_sample_pdfs.py)
+     ========================================================================== */
+
+  const SAMPLE_DOCUMENTS = [
+    {
+      id: 'sample-cennik-uslug-it-2026',
+      filename: 'Cennik_Uslug_IT_2026.pdf',
+      size_bytes: 10731,
+      is_sample: true,
+      pages: [
+        [
+          'Cennik Usług IT i Wsparcia Chmurowego 2026',
+          'NovaCloud Solutions Sp. z o.o. | Dokument ofertowy nr NC-2026-PL | Obowiązuje od 01.01.2026',
+          '1. Pakiety abonamentowe opieki IT i SLA',
+          'Poniższe pakiety obejmują stały nadzór nad infrastrukturą serwerową, chmurową oraz stanowiskami użytkowników, z gwarantowanymi czasami reakcji SLA:',
+          '• Pakiet Starter – cena: 2 900 PLN netto / miesiąc. Przeznaczony dla firm do 25 użytkowników. Obejmuje monitoring infrastruktury 8x5, gwarantowany czas reakcji SLA do 8 godzin roboczych, 10 godzin prac administracyjnych w miesiącu oraz codzienny backup z retencją 14 dni.',
+          '• Pakiet Business – cena: 6 500 PLN netto / miesiąc. Przeznaczony dla firm od 25 do 150 użytkowników. Obejmuje monitoring 24/7, gwarantowany czas reakcji SLA do 2 godzin dla incydentów krytycznych (P1) oraz 4 godzin dla incydentów wysokich (P2), 30 godzin prac administracyjnych miesięcznie, backup z retencją 30 dni oraz dedykowanego opiekuna klienta.',
+          '• Pakiet Enterprise – cena: 14 900 PLN netto / miesiąc. Przeznaczony dla organizacji powyżej 150 użytkowników i systemów o krytycznym znaczeniu biznesowym. Obejmuje monitoring 24/7/365, gwarantowany czas reakcji SLA: 15 minut dla awarii krytycznych (P1) oraz 1 godzina dla zgłoszeń P2, gwarantowaną dostępność usług na poziomie 99,95% w skali roku, 80 godzin prac inżynierskich, nielimitowane konsultacje architektoniczne oraz replikację geo-redundancyjną z retencją kopii zapasowych przez 90 dni.',
+          '2. Podsumowanie czasów reakcji SLA',
+          'Starter: SLA 8 godzin roboczych (monitoring 8x5). Business: SLA 2 godziny P1 / 4 godziny P2 (monitoring 24/7). Enterprise: SLA 15 minut P1 / 1 godzina P2, dostępność 99,95% (24/7/365).',
+        ].join('\n'),
+        [
+          '3. Migracja do chmury (AWS, Azure, GCP) i audyty',
+          'Realizujemy kompleksowe migracje środowisk on-premise do chmury publicznej oraz hybrydowej z wykorzystaniem podejścia Infrastructure as Code (Terraform, Docker, Kubernetes):',
+          '• Audyt gotowości chmurowej (Cloud Readiness Assessment): 8 500 PLN netto. Czas realizacji wynosi 5 dni roboczych i kończy się raportem kosztów TCO oraz mapą migracji.',
+          '• Migracja środowiska małego (do 10 serwerów lub baz danych): 18 000 PLN netto. Obejmuje konfigurację sieci VPC, polityk IAM, backupu automatycznego oraz testów przełączenia.',
+          '• Migracja środowiska średniego (11–40 serwerów, wdrożenie CI/CD oraz IaC): 42 000 PLN netto.',
+          '• Migracja Enterprise (powyżej 40 serwerów, architektura High Availability / Disaster Recovery): wycena indywidualna rozpoczynająca się od 75 000 PLN netto.',
+          '4. Stawki godzinowe za prace dodatkowe (Time & Materials)',
+          'Prace wykraczające poza limit godzin w pakiecie abonamentowym rozliczane są według stawek:',
+          '• Inżynier DevOps / Cloud Architect: 320 PLN netto za godzinę.',
+          '• Specjalista ds. Cyberbezpieczeństwa (SOC / testy penetracyjne): 380 PLN netto za godzinę.',
+          '• Programista Python / AI / wdrożenia RAG: 350 PLN netto za godzinę.',
+          '• Prace realizowane w trybie pilnym poza standardowymi godzinami roboczymi (noc, weekendy, święta): obowiązuje mnożnik 1,5x stawki bazowej.',
+        ].join('\n'),
+        [
+          '5. Rabaty handlowe i zniżki',
+          '• Rabat przy płatności rocznej: Klienci wybierający płatność roczną z góry otrzymują stały rabat w wysokości 15% od cen katalogowych wszystkich pakietów abonamentowych (Starter, Business oraz Enterprise). Przykładowo dla pakietu Enterprise cena po 15% rabacie rocznym wynosi 12 665 PLN netto miesięcznie.',
+          '• Rabat wieloletni: Podpisanie umowy na okres 24 miesięcy uprawnia dodatkowo do 5% zniżki na wszystkie projekty migracji do chmury oraz audyty bezpieczeństwa.',
+          '• Program dla organizacji non-profit i uczelni: dodatkowy upust 10% po weryfikacji statusu.',
+          '6. Warunki płatności, podatek VAT i fakturowanie',
+          '• Podatek VAT: Wszystkie ceny wskazane w niniejszym cenniku są kwotami netto wyrażonymi w PLN. Do każdej pozycji doliczany jest podatek od towarów i usług VAT w wysokości 23%.',
+          '• Termin płatności: Standardowy termin płatności faktur wynosi 14 dni kalendarzowych od daty wystawienia faktury VAT. Płatność realizowana jest przelewem bankowym na rachunek wskazany na fakturze.',
+          '• Faktury abonamentowe wystawiane są z góry do 5. dnia roboczego każdego okresu rozliczeniowego i dostarczane w formie elektronicznej (e-faktura PDF oraz KSeF).',
+          '7. Okres obowiązywania i wypowiedzenie umowy',
+          'Umowy abonamentowe na czas nieokreślony można wypowiedzieć z zachowaniem 1-miesięcznego okresu wypowiedzenia ze skutkiem na koniec miesiąca kalendarzowego. Cennik obowiązuje od 1 stycznia 2026 r. do 31 grudnia 2026 r.',
+        ].join('\n'),
+      ],
+    },
+    {
+      id: 'sample-regulamin-procedury-firmowe',
+      filename: 'Regulamin_i_Procedury_Firmowe.pdf',
+      size_bytes: 12173,
+      is_sample: true,
+      pages: [
+        [
+          'Regulamin i Procedury Firmowe 2026',
+          'NovaCloud Solutions Sp. z o.o. | Polityka pracy zdalnej, bezpieczeństwa, rozliczeń i wsparcia',
+          '1. Zasady pracy zdalnej i hybrydowej',
+          'W firmie obowiązuje hybrydowy model organizacji pracy, łączący elastyczność pracy z domu z bezpośrednią współpracą zespołową w biurze:',
+          '• Limit pracy zdalnej: Pracownicy mogą wykonywać pracę zdalną do 3 dni w tygodniu (domyślnie wtorek, środa i czwartek lub inne dni uzgodnione z bezpośrednim przełożonym). Minimum 2 dni w tygodniu realizowane są stacjonarnie w siedzibie firmy.',
+          '• Okazjonalna praca zdalna: Niezależnie od modelu hybrydowego każdemu pracownikowi przysługuje do 24 dni okazjonalnej pracy zdalnej w roku kalendarzowym (zgodnie z Kodeksem pracy).',
+          '• Godziny pracy i core hours: Obowiązuje elastyczny czas rozpoczęcia pracy między 7:30 a 10:00. Godziny rdzeniowe (core hours), w których zespół pozostaje dostępny na komunikatorze firmowym, to 10:00 – 15:00.',
+          '• Wymagania techniczne pracy zdalnej: Stabilne łącze internetowe o przepustowości min. 50 Mb/s, obowiązkowe korzystanie z firmowego tunelu VPN, szyfrowany dysk laptopa (BitLocker / FileVault) oraz automatyczna blokada ekranu po 5 minutach bezczynności.',
+        ].join('\n'),
+        [
+          '2. Bezpieczeństwo informacji i zgłaszanie incydentów',
+          'Ochrona danych firmowych oraz danych klientów stanowi najwyższy priorytet operacyjny. Wszyscy pracownicy i współpracownicy zobowiązani są do przestrzegania poniższych reguł:',
+          '• Zgłaszanie incydentów bezpieczeństwa: Każdy podejrzewany incydent bezpieczeństwa (np. próba phishingu, zgubienie lub kradzież laptopa albo telefonu służbowego, nieautoryzowane logowanie, podejrzenie wycieku danych lub infekcji złośliwym oprogramowaniem) należy zgłosić do zespołu Security/SOC niezwłocznie, nie później niż w ciągu 2 godzin od momentu jego wykrycia.',
+          '• Kanały zgłaszania incydentów: e-mail alarmowy security@novacloud.example, całodobowy numer SOC 24/7 (+48 22 000 01 12) lub dedykowany formularz incydentów w intranecie.',
+          '• Uwierzytelnianie i hasła: Na wszystkich kontach firmowych i chmurowych wymagane jest uwierzytelnianie wieloskładnikowe (MFA) oraz korzystanie z firmowego menedżera haseł. Obowiązuje bezwzględny zakaz zapisywania kluczy API, tokenów i haseł w repozytoriach kodu.',
+          '• Klasyfikacja danych i RODO: Dane klasyfikuje się jako Publiczne, Wewnętrzne, Poufne lub Ściśle Tajne. W przypadku naruszenia ochrony danych osobowych Inspektor Ochrony Danych (IOD) dokonuje zgłoszenia do Prezesa UODO w maksymalnym terminie 72 godzin.',
+        ].join('\n'),
+        [
+          '3. Fakturowanie, wydatki służbowe i zwrot kosztów',
+          'Przejrzysty obieg dokumentów księgowych zapewnia terminowe rozliczanie dostawców oraz szybki zwrot wydatków poniesionych przez pracowników:',
+          '• Faktury kosztowe i zakupowe: Wszystkie faktury od dostawców zewnętrznych muszą zostać przekazane do działu księgowości (faktury@novacloud.example) w ciągu 5 dni roboczych od daty otrzymania, wraz z opisem merytorycznym, numerem projektu i akceptacją kierownika.',
+          '• Zwrot wydatków pracowniczych (reimbursement): Wnioski o zwrot wydatków służbowych (bilety kolejowe/lotnicze, hotele, paliwo, drobne zakupy biurowe do 500 PLN) należy złożyć w systemie HR do 10. dnia kolejnego miesiąca wraz ze skanami faktur imiennych lub paragonów.',
+          '• Termin wypłaty zwrotu: Zatwierdzony zwrot kosztów pracowniczych jest przelewany na rachunek bankowy pracownika w ciągu 7 dni roboczych od akceptacji przez dział finansowy.',
+          '• Limity podróży służbowych i delegacji: Nocleg w Polsce do 450 PLN brutto za dobę, nocleg zagraniczny do 180 EUR za dobę. Zakupy sprzętu IT powyżej 1 000 PLN netto wymagają wcześniejszej pisemnej zgody działu IT oraz dyrektora operacyjnego.',
+        ].join('\n'),
+        [
+          '4. Wsparcie techniczne, gwarancja i onboarding',
+          '• Godziny działania wsparcia technicznego (Service Desk / Helpdesk): Standardowe wsparcie techniczne działa od poniedziałku do piątku w godzinach 8:00 – 18:00 czasu polskiego (CET/CEST), z wyłączeniem dni ustawowo wolnych od pracy. Zgłoszenia przyjmowane są przez portal zgłoszeniowy oraz adres support@novacloud.example.',
+          '• Dyżur awaryjny 24/7: Dla klientów posiadających aktywny pakiet Business lub Enterprise dostępna jest całodobowa linia awaryjna 24/7 przeznaczona wyłącznie dla krytycznych awarii produkcyjnych (priorytet P1).',
+          '• Gwarancja na wdrożenia i oprogramowanie: Wszystkie wdrożenia chmurowe oraz dedykowane moduły oprogramowania objęte są 12-miesięczną gwarancją jakości liczoną od daty podpisania protokołu odbioru. Wady krytyczne w okresie gwarancji usuwane są w terminie do 48 godzin roboczych.',
+          '5. Procedura wdrożenia nowego pracownika (Onboarding)',
+          '• Dzień 1: Odbiór skonfigurowanego laptopa, aktywacja konta z MFA, obowiązkowe szkolenie BHP oraz szkolenie z bezpieczeństwa informacji i RODO.',
+          '• Tydzień 1: Przypisanie opiekuna wdrożeniowego (Buddy), dostęp do repozytoriów i dokumentacji projektowej, pierwsze spotkanie z zespołem technicznym.',
+          '• Dzień 30: Spotkanie podsumowujące onboarding z bezpośrednim menedżerem, ocena postępów oraz ustalenie celów rozwojowych na dalszą część okresu próbnego.',
+        ].join('\n'),
+      ],
+    },
+  ];
+
+  /* ==========================================================================
+     Polish Diacritic Folding, Stemming & Hybrid BM25 + TF-IDF Retriever
+     ========================================================================== */
+
+  const POLISH_FOLD_MAP = {
+    'ą': 'a', 'ć': 'c', 'ę': 'e', 'ł': 'l', 'ń': 'n', 'ó': 'o', 'ś': 's', 'ź': 'z', 'ż': 'z',
+    'Ą': 'a', 'Ć': 'c', 'Ę': 'e', 'Ł': 'l', 'Ń': 'n', 'Ó': 'o', 'Ś': 's', 'Ź': 'z', 'Ż': 'z',
+  };
+
+  const STOPWORDS = new Set([
+    'i', 'w', 'z', 'na', 'do', 'o', 'u', 'a', 'po', 'za', 'od', 'ze', 'we',
+    'czy', 'jest', 'sa', 'jak', 'jaki', 'jaka', 'jakie', 'jakich', 'jakim',
+    'ile', 'przy', 'dla', 'oraz', 'lub', 'albo', 'nie', 'sie', 'to', 'ten',
+    'ta', 'te', 'tym', 'tego', 'tej', 'tych', 'przez', 'nad', 'pod', 'bez',
+    'jako', 'co', 'gdzie', 'kiedy', 'kto', 'ma', 'maja', 'mozna', 'moze',
+    'byc', 'byl', 'byla', 'byly', 'jego', 'jej', 'ich', 'nas', 'nam', 'tak',
+    'tez', 'juz', 'tylko', 'ktory', 'ktora', 'ktore', 'ktorych', 'ktorym',
+    'wszystkie', 'wszystkich', 'kazdy', 'kazda', 'kazde', 'zostac', 'zostal',
+    'zostala', 'zostaly', 'bedzie', 'beda', 'bardzo', 'wiecej', 'mniej',
+    'przysluguje', 'dotyczy', 'dziala', 'wynosi', 'wraz',
+    'the', 'is', 'are', 'was', 'were', 'be', 'been', 'being', 'of', 'in',
+    'to', 'for', 'and', 'or', 'an', 'on', 'at', 'with', 'from', 'by', 'as',
+    'what', 'how', 'when', 'where', 'who', 'which', 'does', 'do', 'did',
+    'can', 'could', 'should', 'would', 'have', 'has', 'had', 'this', 'that',
+    'these', 'those', 'it', 'its', 'about', 'into', 'their', 'our', 'your',
+  ]);
+
+  const PL_SUFFIXES = [
+    'owaniu', 'owanie', 'owania', 'owaniem', 'owych', 'owego', 'owemu', 'owymi',
+    'owej', 'iami', 'kach', 'kami', 'aniu', 'anie', 'ania', 'enia', 'eniu', 'enie',
+    'osci', 'osc', 'ach', 'ami', 'ego', 'emu', 'ych', 'ymi', 'owe', 'owa', 'owy',
+    'nej', 'nym', 'nych', 'nego', 'nemu', 'ow', 'om', 'em', 'ej', 'ie', 'ia',
+    'iu', 'ii', 'ki', 'ka', 'ke', 'ku', 'ch', 'cy', 'ce', 'ci', 'ne', 'na', 'ny',
+    'a', 'e', 'i', 'o', 'u', 'y',
+  ];
+
+  const SYNONYM_GROUPS = [
+    ['kosztuje', 'koszt', 'cena', 'cennik', 'oplata', 'abonament', 'stawka', 'price', 'cost'],
+    ['rabat', 'znizka', 'upust', 'discount'],
+    ['rocznej', 'rocznym', 'roczny', 'roczna', 'rok', 'annual', 'yearly'],
+    ['platnosci', 'platnosc', 'rozliczeniu', 'rozliczenie', 'faktura', 'fakturowanie', 'payment', 'invoice'],
+    ['zdalnej', 'zdalna', 'zdalnie', 'zdalny', 'remote'],
+    ['wsparcie', 'wsparcia', 'helpdesk', 'support', 'service'],
+    ['godzinach', 'godziny', 'godzin', 'hours'],
+    ['incydent', 'incydentow', 'naruszenie', 'awaria', 'bezpieczenstwa', 'bezpieczenstwo', 'security'],
+    ['zwrot', 'wydatkow', 'kosztow', 'reimbursement', 'delegacje'],
+    ['gwarancja', 'gwarancji', 'warranty'],
+    ['migracja', 'migracji', 'chmury', 'chmurowej', 'cloud'],
+    ['reakcji', 'sla', 'dostepnosc'],
+  ];
+
+  const SYNONYM_LOOKUP = Object.create(null);
+  SYNONYM_GROUPS.forEach(function (group, idx) {
+    const tag = 'syn_' + idx;
+    group.forEach(function (term) {
+      SYNONYM_LOOKUP[term] = tag;
+    });
+  });
+
+  function foldPolish(text) {
+    return String(text || '')
+      .replace(/[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/g, function (ch) {
+        return POLISH_FOLD_MAP[ch] || ch;
+      })
+      .toLowerCase();
+  }
+
+  function stemToken(token) {
+    if (token.length <= 4 || (token[0] >= '0' && token[0] <= '9')) {
+      return token;
+    }
+    for (let i = 0; i < PL_SUFFIXES.length; i += 1) {
+      const suffix = PL_SUFFIXES[i];
+      if (token.endsWith(suffix) && token.length - suffix.length >= 3) {
+        return token.slice(0, token.length - suffix.length);
+      }
+    }
+    return token;
+  }
+
+  function matchTokens(folded) {
+    return folded.match(/[a-z0-9]+(?:[:./-][a-z0-9]+)?/g) || [];
+  }
+
+  function tokenizeTerms(text, includeSynonyms) {
+    const rawTokens = matchTokens(foldPolish(text));
+    const terms = [];
+    for (let i = 0; i < rawTokens.length; i += 1) {
+      const tok = rawTokens[i];
+      if (tok.length < 2 && !/^\d+$/.test(tok)) continue;
+      if (STOPWORDS.has(tok)) continue;
+
+      const stemmed = stemToken(tok);
+      if (STOPWORDS.has(stemmed)) continue;
+
+      terms.push(stemmed);
+      if (stemmed !== tok) terms.push(tok);
+
+      if (includeSynonyms) {
+        const synTag = SYNONYM_LOOKUP[tok] || SYNONYM_LOOKUP[stemmed];
+        if (synTag) terms.push(synTag);
+      }
+    }
+    return terms;
+  }
+
+  function tokenizeContentWords(text) {
+    const rawTokens = matchTokens(foldPolish(text));
+    const result = [];
+    for (let i = 0; i < rawTokens.length; i += 1) {
+      const tok = rawTokens[i];
+      if (tok.length < 2 && !/^\d+$/.test(tok)) continue;
+      if (STOPWORDS.has(tok)) continue;
+      const stemmed = stemToken(tok);
+      if (STOPWORDS.has(stemmed)) continue;
+      result.push(stemmed);
+    }
+    return result;
+  }
+
+  function chunkPageText(text) {
+    const cleaned = String(text || '').trim();
+    if (!cleaned) return [];
+    if (cleaned.length <= CHUNK_SIZE) return [cleaned];
+
+    const chunks = [];
+    let start = 0;
+    while (start < cleaned.length) {
+      let end = Math.min(cleaned.length, start + CHUNK_SIZE);
+      if (end < cleaned.length) {
+        const nlIdx = cleaned.lastIndexOf('\n', end);
+        const spIdx = cleaned.lastIndexOf(' ', end);
+        const cut = nlIdx > start + 240 ? nlIdx : spIdx > start + 240 ? spIdx : end;
+        end = cut;
+      }
+      const slice = cleaned.slice(start, end).trim();
+      if (slice) chunks.push(slice);
+      if (end >= cleaned.length) break;
+      start = Math.max(end - CHUNK_OVERLAP, start + 1);
+    }
+    return chunks;
+  }
+
+  function buildExcerpt(chunkText, queryStemSet, maxLen) {
+    const limit = maxLen || 380;
+    const cleaned = String(chunkText || '').trim();
+    if (cleaned.length <= limit) return cleaned;
+
+    const lines = cleaned
+      .split('\n')
+      .map(function (ln) {
+        return ln.trim();
+      })
+      .filter(Boolean);
+
+    if (!lines.length) {
+      return cleaned.slice(0, limit - 1).trimEnd() + '…';
+    }
+
+    let bestHits = -1;
+    let bestIdx = 0;
+    lines.forEach(function (line, idx) {
+      const stems = new Set(tokenizeContentWords(line));
+      let hits = 0;
+      stems.forEach(function (s) {
+        if (queryStemSet.has(s)) hits += 1;
+      });
+      if (hits > bestHits) {
+        bestHits = hits;
+        bestIdx = idx;
+      }
+    });
+
+    if (bestHits <= 0) {
+      return cleaned.slice(0, limit - 1).trimEnd() + '…';
+    }
+
+    const selected = [lines[bestIdx]];
+    let totalChars = lines[bestIdx].length;
+    let left = bestIdx - 1;
+    let right = bestIdx + 1;
+
+    while ((left >= 0 || right < lines.length) && totalChars < limit) {
+      let added = false;
+      if (right < lines.length && totalChars + lines[right].length + 1 <= limit) {
+        selected.push(lines[right]);
+        totalChars += lines[right].length + 1;
+        right += 1;
+        added = true;
+      }
+      if (left >= 0 && totalChars + lines[left].length + 1 <= limit) {
+        selected.unshift(lines[left]);
+        totalChars += lines[left].length + 1;
+        left -= 1;
+        added = true;
+      }
+      if (!added) break;
+    }
+
+    const snippet = selected.join('\n');
+    return snippet.length > limit ? snippet.slice(0, limit - 1).trimEnd() + '…' : snippet;
+  }
+
+  function searchChunks(question, chunks, documentIds, topK) {
+    const k1 = 1.5;
+    const b = 0.75;
+    const minScore = 0.18;
+
+    let candidates = chunks;
+    if (Array.isArray(documentIds)) {
+      const allowed = new Set(documentIds);
+      candidates = chunks.filter(function (c) {
+        return allowed.has(c.document_id);
+      });
+    }
+    if (!candidates.length) return [];
+
+    const queryTerms = tokenizeTerms(question, true);
+    const queryStems = Array.from(new Set(tokenizeContentWords(question)));
+    if (!queryTerms.length || !queryStems.length) return [];
+
+    const queryStemSet = new Set(queryStems);
+    const queryFolded = foldPolish(question);
+    const queryBigrams = [];
+    for (let i = 0; i < queryStems.length - 1; i += 1) {
+      queryBigrams.push(queryStems[i] + ' ' + queryStems[i + 1]);
+    }
+
+    const docTermLists = [];
+    const docCounters = [];
+    const docStemSets = [];
+    const docSynSets = [];
+    const df = Object.create(null);
+
+    candidates.forEach(function (chunk) {
+      const terms = tokenizeTerms(chunk.text, true);
+      const counter = Object.create(null);
+      const synSet = new Set();
+      terms.forEach(function (t) {
+        counter[t] = (counter[t] || 0) + 1;
+        if (t.startsWith('syn_')) synSet.add(t);
+      });
+      Object.keys(counter).forEach(function (uniqueTerm) {
+        df[uniqueTerm] = (df[uniqueTerm] || 0) + 1;
+      });
+      docTermLists.push(terms);
+      docCounters.push(counter);
+      docStemSets.push(new Set(tokenizeContentWords(chunk.text)));
+      docSynSets.push(synSet);
+    });
+
+    const numDocs = candidates.length;
+    const totalLen = docTermLists.reduce(function (acc, list) {
+      return acc + list.length;
+    }, 0);
+    const avgDl = totalLen / Math.max(1, numDocs);
+
+    const idf = Object.create(null);
+    Object.keys(df).forEach(function (term) {
+      const docFreq = df[term];
+      idf[term] = Math.log((numDocs - docFreq + 0.5) / (docFreq + 0.5) + 1.0);
+    });
+
+    const queryTf = Object.create(null);
+    queryTerms.forEach(function (t) {
+      queryTf[t] = (queryTf[t] || 0) + 1;
+    });
+
+    const queryVec = Object.create(null);
+    let qNormSq = 0;
+    Object.keys(queryTf).forEach(function (term) {
+      const termIdf = idf[term] !== undefined ? idf[term] : Math.log(numDocs + 1.5);
+      const val = (1.0 + Math.log(queryTf[term])) * termIdf;
+      queryVec[term] = val;
+      qNormSq += val * val;
+    });
+    const queryNorm = Math.sqrt(qNormSq) || 1.0;
+
+    const querySyns = new Set(
+      queryTerms.filter(function (t) {
+        return t.startsWith('syn_');
+      })
+    );
+
+    const hits = [];
+
+    candidates.forEach(function (chunk, idx) {
+      const dCounter = docCounters[idx];
+      const dLen = docTermLists[idx].length;
+      if (dLen === 0) return;
+
+      let directCount = 0;
+      queryStemSet.forEach(function (s) {
+        if (docStemSets[idx].has(s)) directCount += 1;
+      });
+
+      let synCount = 0;
+      querySyns.forEach(function (s) {
+        if (docSynSets[idx].has(s)) synCount += 1;
+      });
+
+      if (directCount === 0 && synCount < 2) return;
+
+      // 1. BM25
+      let bm25 = 0.0;
+      Object.keys(queryTf).forEach(function (term) {
+        const tf = dCounter[term] || 0;
+        if (tf === 0) return;
+        const termIdf = idf[term] || 0.0;
+        const weight = term.startsWith('syn_') ? 0.55 : 1.0;
+        const denom = tf + k1 * (1.0 - b + b * (dLen / Math.max(1.0, avgDl)));
+        bm25 += weight * termIdf * ((tf * (k1 + 1.0)) / denom);
+      });
+      const bm25Norm = bm25 > 0 ? bm25 / (bm25 + 2.5) : 0.0;
+
+      // 2. TF-IDF cosine
+      let dot = 0.0;
+      let docNormSq = 0.0;
+      Object.keys(dCounter).forEach(function (term) {
+        const val = (1.0 + Math.log(dCounter[term])) * (idf[term] || 0.0);
+        docNormSq += val * val;
+        if (queryVec[term] !== undefined) {
+          dot += val * queryVec[term];
+        }
+      });
+      const cosine = dot / (queryNorm * (Math.sqrt(docNormSq) || 1.0));
+
+      // 3. Query coverage
+      const effectiveMatched = directCount + 0.5 * synCount;
+      const coverage = Math.min(1.0, effectiveMatched / Math.max(1, queryStemSet.size));
+
+      // 4. Phrase / bigram bonus
+      const chunkFolded = foldPolish(chunk.text);
+      let phraseBonus = 0.0;
+      if (queryFolded.length >= 6 && chunkFolded.indexOf(queryFolded) !== -1) {
+        phraseBonus = 0.12;
+      } else if (queryBigrams.length) {
+        const chunkStemSeq = tokenizeContentWords(chunk.text).join(' ');
+        if (
+          queryBigrams.some(function (bg) {
+            return chunkStemSeq.indexOf(bg) !== -1;
+          })
+        ) {
+          phraseBonus = 0.07;
+        }
+      }
+
+      let combined = 0.48 * bm25Norm + 0.28 * cosine + 0.24 * coverage + phraseBonus;
+      combined = Math.min(0.99, Math.max(0.0, combined));
+
+      if (queryStemSet.size >= 3 && directCount === 1 && synCount === 0 && combined < 0.35) {
+        return;
+      }
+
+      if (combined >= minScore) {
+        hits.push({
+          chunk: chunk,
+          score: Number(combined.toFixed(4)),
+          excerpt: buildExcerpt(chunk.text, queryStemSet, 380),
+        });
+      }
+    });
+
+    hits.sort(function (a, c) {
+      if (c.score !== a.score) return c.score - a.score;
+      if (a.chunk.page_number !== c.chunk.page_number) {
+        return a.chunk.page_number - c.chunk.page_number;
+      }
+      return a.chunk.chunk_index - c.chunk.chunk_index;
+    });
+
+    return hits.slice(0, Math.max(1, topK || 4));
+  }
+
+  /* ==========================================================================
+     Grounded Polish Extractive Synthesizer (Demo Mode)
+     ========================================================================== */
+
+  function synthesizeGroundedAnswer(question, hits) {
+    if (!hits.length) {
+      return {
+        answer:
+          'Nie znalazłem odpowiedzi na to pytanie w wybranych dokumentach PDF. ' +
+          'Spróbuj przeformułować zapytanie, rozszerzyć zakres dokumentów w panelu bocznym lub wgrać odpowiedni plik PDF.',
+        found_in_documents: false,
+      };
+    }
+
+    const queryStemSet = new Set(tokenizeContentWords(question));
+    const seenLines = new Set();
+    const bulletPoints = [];
+
+    hits.forEach(function (hit) {
+      const citationTag = '[' + hit.chunk.filename + ', str. ' + hit.chunk.page_number + ']';
+      const rawLines = hit.excerpt
+        .split('\n')
+        .map(function (ln) {
+          return ln.replace(/^[•\-*]\s*/, '').trim();
+        })
+        .filter(function (ln) {
+          return ln.length >= 18;
+        });
+
+      const scoredLines = rawLines
+        .map(function (ln, idx) {
+          const stems = new Set(tokenizeContentWords(ln));
+          let overlap = 0;
+          stems.forEach(function (s) {
+            if (queryStemSet.has(s)) overlap += 1;
+          });
+          return { line: ln, overlap: overlap, idx: idx };
+        })
+        .sort(function (a, b) {
+          if (b.overlap !== a.overlap) return b.overlap - a.overlap;
+          return a.idx - b.idx;
+        });
+
+      const picked = scoredLines.slice(0, 2);
+      if (!picked.length && hit.excerpt.trim()) {
+        picked.push({ line: hit.excerpt.trim(), overlap: 1, idx: 0 });
+      }
+
+      picked.forEach(function (item) {
+        const key = foldPolish(item.line).slice(0, 90);
+        if (seenLines.has(key) || bulletPoints.length >= 4) return;
+        seenLines.add(key);
+        bulletPoints.push('- ' + item.line + ' ' + citationTag);
+      });
+    });
+
+    const primaryHit = hits[0];
+    const intro =
+      'Na podstawie przeszukanej dokumentacji (główne źródło: [' +
+      primaryHit.chunk.filename +
+      ', str. ' +
+      primaryHit.chunk.page_number +
+      ']):';
+
+    return {
+      answer: intro + '\n\n' + bulletPoints.join('\n'),
+      found_in_documents: true,
+    };
+  }
+
+  /* ==========================================================================
+     Client-Side Sliding-Window Rate Limiter (10/min, 100/day)
+     ========================================================================== */
+
+  const minuteTimestamps = [];
+  const dayTimestamps = [];
+
+  function pruneWindows(nowMs) {
+    while (minuteTimestamps.length && nowMs - minuteTimestamps[0] >= 60000) {
+      minuteTimestamps.shift();
+    }
+    while (dayTimestamps.length && nowMs - dayTimestamps[0] >= 86400000) {
+      dayTimestamps.shift();
+    }
+  }
+
+  function peekRateLimit() {
+    const nowMs = Date.now();
+    pruneWindows(nowMs);
+    const remMin = Math.max(0, LIMIT_PER_MINUTE - minuteTimestamps.length);
+    const remDay = Math.max(0, LIMIT_PER_DAY - dayTimestamps.length);
+    let resetSec = 60;
+    if (minuteTimestamps.length > 0) {
+      resetSec = Math.max(1, Math.ceil((minuteTimestamps[0] + 60000 - nowMs) / 1000));
+    }
+    return {
+      limit_per_minute: LIMIT_PER_MINUTE,
+      remaining_minute: remMin,
+      limit_per_day: LIMIT_PER_DAY,
+      remaining_day: remDay,
+      reset_seconds: resetSec,
+    };
+  }
+
+  function consumeRateLimit() {
+    const nowMs = Date.now();
+    pruneWindows(nowMs);
+
+    if (minuteTimestamps.length >= LIMIT_PER_MINUTE) {
+      const retrySec = Math.max(1, Math.ceil((minuteTimestamps[0] + 60000 - nowMs) / 1000));
+      return {
+        allowed: false,
+        retryAfter: retrySec,
+        rateLimit: peekRateLimit(),
+        detail:
+          'Przekroczono limit ' +
+          LIMIT_PER_MINUTE +
+          ' zapytań na minutę (ochrona Rate Limiting aktywna). Spróbuj ponownie za ' +
+          retrySec +
+          ' s.',
+      };
+    }
+
+    if (dayTimestamps.length >= LIMIT_PER_DAY) {
+      const retrySec = Math.max(1, Math.ceil((dayTimestamps[0] + 86400000 - nowMs) / 1000));
+      return {
+        allowed: false,
+        retryAfter: retrySec,
+        rateLimit: peekRateLimit(),
+        detail:
+          'Przekroczono dzienny limit ' +
+          LIMIT_PER_DAY +
+          ' zapytań w sesji demonstracyjnej.',
+      };
+    }
+
+    minuteTimestamps.push(nowMs);
+    dayTimestamps.push(nowMs);
+    return {
+      allowed: true,
+      retryAfter: 0,
+      rateLimit: peekRateLimit(),
+      detail: '',
+    };
+  }
+
+  /* ==========================================================================
+     Client-Side PDF Text Extraction (Uncompressed + DecompressionStream Flate)
+     ========================================================================== */
+
+  const CP1250_DECODE = {
+    0x80: '€', 0x84: '„', 0x8c: 'Ś', 0x8f: 'Ź', 0x94: '”', 0x95: '•',
+    0x96: '–', 0x97: '—', 0x9c: 'ś', 0x9f: 'ź', 0xa3: 'Ł', 0xa5: 'Ą',
+    0xa7: '§', 0xaf: 'Ż', 0xb3: 'ł', 0xb9: 'ą', 0xbf: 'ż', 0xc6: 'Ć',
+    0xca: 'Ę', 0xd1: 'Ń', 0xd3: 'Ó', 0xe6: 'ć', 0xea: 'ę', 0xf1: 'ń', 0xf3: 'ó',
+  };
+
+  function decodePdfByte(code) {
+    if (CP1250_DECODE[code]) return CP1250_DECODE[code];
+    if (code >= 0x20 && code <= 0x7e) return String.fromCharCode(code);
+    if (code >= 0xa0 && code <= 0xff) return String.fromCharCode(code);
+    if (code === 0x09 || code === 0x0a || code === 0x0d) return ' ';
+    return '';
+  }
+
+  function decodePdfLiteralString(raw) {
+    let out = '';
+    for (let i = 0; i < raw.length; i += 1) {
+      const ch = raw[i];
+      if (ch === '\\' && i + 1 < raw.length) {
+        const next = raw[i + 1];
+        if (next >= '0' && next <= '7') {
+          let oct = next;
+          let j = i + 2;
+          while (j < raw.length && oct.length < 3 && raw[j] >= '0' && raw[j] <= '7') {
+            oct += raw[j];
+            j += 1;
+          }
+          out += decodePdfByte(parseInt(oct, 8));
+          i = j - 1;
+        } else if (next === 'n') {
+          out += '\n';
+          i += 1;
+        } else if (next === 'r') {
+          out += '\n';
+          i += 1;
+        } else if (next === 't') {
+          out += ' ';
+          i += 1;
+        } else if (next === '(' || next === ')' || next === '\\') {
+          out += next;
+          i += 1;
+        } else {
+          i += 1;
+        }
+      } else {
+        out += decodePdfByte(raw.charCodeAt(i) & 0xff);
+      }
+    }
+    return out;
+  }
+
+  function extractTextFromContentStream(streamText) {
+    if (!streamText || streamText.indexOf('Tj') === -1 && streamText.indexOf('TJ') === -1) {
+      return '';
+    }
+    const lines = [];
+    // Parse (...) Tj and [ (...) ... ] TJ tokens
+    const regex = /\((?:\\.|[^\\()])*\)\s*Tj|\[((?:\\.|[^\]])*?)\]\s*TJ/g;
+    let match;
+    while ((match = regex.exec(streamText)) !== null) {
+      if (match[1] !== undefined) {
+        const inner = match[1];
+        const parts = [];
+        const litRe = /\(((?:\\.|[^\\()])*)\)/g;
+        let m2;
+        while ((m2 = litRe.exec(inner)) !== null) {
+          parts.push(decodePdfLiteralString(m2[1]));
+        }
+        const joined = parts.join('').trim();
+        if (joined) lines.push(joined);
+      } else {
+        const rawLit = match[0].replace(/\)\s*Tj$/, '').slice(1);
+        const decoded = decodePdfLiteralString(rawLit).trim();
+        if (decoded) lines.push(decoded);
+      }
+    }
+    return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  async function tryInflateBytes(compressedBytes) {
+    if (typeof DecompressionStream === 'undefined') return null;
+    const formats = ['deflate', 'deflate-raw'];
+    for (let f = 0; f < formats.length; f += 1) {
+      try {
+        const ds = new DecompressionStream(formats[f]);
+        const writer = ds.writable.getWriter();
+        writer.write(compressedBytes);
+        writer.close();
+        const response = new Response(ds.readable);
+        const buf = await response.arrayBuffer();
+        return new Uint8Array(buf);
+      } catch (_err) {
+        // Try next deflate format
+      }
+    }
+    return null;
+  }
+
+  function bytesToLatin1(bytes) {
+    let out = '';
+    const chunkLen = 8192;
+    for (let i = 0; i < bytes.length; i += chunkLen) {
+      const sub = bytes.subarray(i, Math.min(bytes.length, i + chunkLen));
+      out += String.fromCharCode.apply(null, sub);
+    }
+    return out;
+  }
+
+  async function extractPdfPagesInBrowser(arrayBuffer) {
+    const bytes = new Uint8Array(arrayBuffer);
+    const latin1 = bytesToLatin1(bytes);
+
+    if (!latin1.startsWith('%PDF-')) {
+      throw new Error('Plik nie ma prawidłowego nagłówka PDF (%PDF-).');
+    }
+
+    const pages = [];
+    const streamRegex = /<<([\s\S]*?)>>\s*stream\r?\n([\s\S]*?)endstream/g;
+    let match;
+
+    while ((match = streamRegex.exec(latin1)) !== null) {
+      const dict = match[1];
+      const rawBody = match[2];
+
+      // Skip ToUnicode / CMap or image streams
+      if (/\/Subtype\s*\/Image/.test(dict) || rawBody.indexOf('begincmap') !== -1) {
+        continue;
+      }
+
+      let streamText = rawBody;
+      if (/\/Filter\s*(?:\[\s*)?\/FlateDecode/.test(dict)) {
+        const bodyBytes = new Uint8Array(rawBody.length);
+        for (let i = 0; i < rawBody.length; i += 1) {
+          bodyBytes[i] = rawBody.charCodeAt(i) & 0xff;
+        }
+        const inflated = await tryInflateBytes(bodyBytes);
+        if (!inflated) continue;
+        streamText = bytesToLatin1(inflated);
+        if (streamText.indexOf('begincmap') !== -1) continue;
+      }
+
+      const extracted = extractTextFromContentStream(streamText);
+      if (extracted && extracted.length >= 12) {
+        pages.push(extracted);
+      }
+    }
+
+    if (!pages.length) {
+      throw new Error(
+        'Nie udało się wyodrębnić warstwy tekstowej z tego PDF w trybie przeglądarkowym ' +
+          '(plik może być skanem, zaszyfrowany lub używać niestandardowego kodowania fontów). ' +
+          'Dla pełnego parsowania pypdf uruchom backend FastAPI (Docker / Render / Hugging Face Spaces).'
+      );
+    }
+
+    return pages;
+  }
+
+  /* ==========================================================================
+     In-Memory Document Store & Request Router
+     ========================================================================== */
+
+  const store = {
+    documents: [],
+    chunks: [],
+    initialized: false,
+  };
+
+  function indexDocument(docSpec) {
+    const docId = docSpec.id;
+    const filename = docSpec.filename;
+    const pages = docSpec.pages;
+    const docChunks = [];
+
+    pages.forEach(function (pageText, pageIdx) {
+      const pageNumber = pageIdx + 1;
+      const parts = chunkPageText(pageText);
+      parts.forEach(function (partText, chunkIdx) {
+        docChunks.push({
+          document_id: docId,
+          filename: filename,
+          page_number: pageNumber,
+          chunk_index: chunkIdx,
+          text: partText,
+        });
+      });
+    });
+
+    const docInfo = {
+      id: docId,
+      filename: filename,
+      page_count: pages.length,
+      chunk_count: docChunks.length,
+      size_bytes: docSpec.size_bytes || 0,
+      is_sample: Boolean(docSpec.is_sample),
+      uploaded_at: new Date().toISOString(),
+    };
+
+    store.documents.push(docInfo);
+    docChunks.forEach(function (c) {
+      store.chunks.push(c);
+    });
+    return docInfo;
+  }
+
+  function loadSamplesIntoStore() {
+    let loadedCount = 0;
+    const existingIds = new Set(
+      store.documents.map(function (d) {
+        return d.id;
+      })
+    );
+    SAMPLE_DOCUMENTS.forEach(function (sample) {
+      if (!existingIds.has(sample.id)) {
+        indexDocument(sample);
+        loadedCount += 1;
+      }
+    });
+    return loadedCount;
+  }
+
+  function ensureInitialized() {
+    if (!store.initialized) {
+      store.initialized = true;
+      loadSamplesIntoStore();
+    }
+  }
+
+  function makeResponse(status, payload, extraHeaders) {
+    const headerMap = Object.create(null);
+    if (extraHeaders) {
+      Object.keys(extraHeaders).forEach(function (k) {
+        headerMap[k.toLowerCase()] = String(extraHeaders[k]);
+      });
+    }
+    return {
+      ok: status >= 200 && status < 300,
+      status: status,
+      headers: {
+        get: function (name) {
+          return headerMap[String(name || '').toLowerCase()] || null;
+        },
+      },
+      json: async function () {
+        return payload;
+      },
+    };
+  }
+
+  function getHeaderCaseInsensitive(headers, name) {
+    if (!headers) return '';
+    const target = name.toLowerCase();
+    const keys = Object.keys(headers);
+    for (let i = 0; i < keys.length; i += 1) {
+      if (keys[i].toLowerCase() === target) {
+        return String(headers[keys[i]] || '');
+      }
+    }
+    return '';
+  }
+
+  async function handleRequest(method, path, body, headers) {
+    ensureInitialized();
+    const upperMethod = String(method || 'GET').toUpperCase();
+    const cleanPath = String(path || '').split('?')[0];
+
+    // GET /api/health
+    if (upperMethod === 'GET' && cleanPath === '/api/health') {
+      return makeResponse(200, {
+        status: 'ok',
+        mode: 'demo',
+        documents_count: store.documents.length,
+        version: '1.0.0-pages-demo',
+      });
+    }
+
+    // GET /api/status
+    if (upperMethod === 'GET' && cleanPath === '/api/status') {
+      const totalPages = store.documents.reduce(function (acc, d) {
+        return acc + (d.page_count || 0);
+      }, 0);
+      return makeResponse(200, {
+        mode: 'demo',
+        model: MODEL_LABEL,
+        documents_count: store.documents.length,
+        total_pages: totalPages,
+        total_chunks: store.chunks.length,
+        rate_limit: peekRateLimit(),
+      });
+    }
+
+    // GET /api/documents
+    if (upperMethod === 'GET' && cleanPath === '/api/documents') {
+      return makeResponse(200, {
+        documents: store.documents.slice(),
+      });
+    }
+
+    // POST /api/documents/load-samples
+    if (upperMethod === 'POST' && cleanPath === '/api/documents/load-samples') {
+      const loadedCount = loadSamplesIntoStore();
+      return makeResponse(200, {
+        documents: store.documents.slice(),
+        loaded_count: loadedCount,
+      });
+    }
+
+    // POST /api/documents/upload
+    if (upperMethod === 'POST' && cleanPath === '/api/documents/upload') {
+      const rlCheck = consumeRateLimit();
+      if (!rlCheck.allowed) {
+        return makeResponse(
+          429,
+          {
+            detail: rlCheck.detail,
+            retry_after_seconds: rlCheck.retryAfter,
+            rate_limit: rlCheck.rateLimit,
+          },
+          {
+            'Retry-After': rlCheck.retryAfter,
+            'X-RateLimit-Limit': rlCheck.rateLimit.limit_per_minute,
+            'X-RateLimit-Remaining': rlCheck.rateLimit.remaining_minute,
+            'X-RateLimit-Reset': rlCheck.rateLimit.reset_seconds,
+          }
+        );
+      }
+
+      const file = body && typeof body.get === 'function' ? body.get('file') : null;
+      if (!file || !file.name) {
+        return makeResponse(400, { detail: 'Nie przesłano pliku PDF.' });
+      }
+      if (!String(file.name).toLowerCase().endsWith('.pdf')) {
+        return makeResponse(400, { detail: 'Dozwolone są wyłącznie pliki z rozszerzeniem .pdf.' });
+      }
+      if (file.size > MAX_UPLOAD_BYTES) {
+        return makeResponse(413, { detail: 'Plik przekracza maksymalny rozmiar 10 MB.' });
+      }
+      if (file.size === 0) {
+        return makeResponse(400, { detail: 'Przesłany plik PDF jest pusty.' });
+      }
+
+      try {
+        const buffer = await file.arrayBuffer();
+        const pages = await extractPdfPagesInBrowser(buffer);
+        const newId = 'upload-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+        const docInfo = indexDocument({
+          id: newId,
+          filename: file.name,
+          size_bytes: file.size,
+          is_sample: false,
+          pages: pages,
+        });
+        return makeResponse(201, {
+          document: docInfo,
+          message:
+            'Zaindeksowano ' +
+            docInfo.filename +
+            ' (' +
+            docInfo.page_count +
+            ' str., ' +
+            docInfo.chunk_count +
+            ' fragmentów) w sesji przeglądarki.',
+        });
+      } catch (err) {
+        return makeResponse(400, {
+          detail: err && err.message ? err.message : 'Nieprawidłowy plik PDF.',
+        });
+      }
+    }
+
+    // DELETE /api/documents/{id}
+    if (upperMethod === 'DELETE' && cleanPath.startsWith('/api/documents/')) {
+      const docId = decodeURIComponent(cleanPath.slice('/api/documents/'.length));
+      const beforeLen = store.documents.length;
+      store.documents = store.documents.filter(function (d) {
+        return d.id !== docId;
+      });
+      if (store.documents.length === beforeLen) {
+        return makeResponse(404, { detail: 'Nie znaleziono dokumentu o podanym ID.' });
+      }
+      store.chunks = store.chunks.filter(function (c) {
+        return c.document_id !== docId;
+      });
+      return makeResponse(200, { deleted: true, id: docId });
+    }
+
+    // POST /api/ask
+    if (upperMethod === 'POST' && cleanPath === '/api/ask') {
+      const providerHeader = getHeaderCaseInsensitive(headers, 'X-LLM-Provider').toLowerCase();
+      if (providerHeader === 'gemini' || providerHeader === 'openai') {
+        return makeResponse(400, {
+          detail:
+            'Tryb GitHub Pages LiveDemo działa w 100% w przeglądarce bez serwera backendowego. ' +
+            'Przełącz dostawcę na „Domyślny serwera” lub „Tryb Demo”, albo wdróż backend FastAPI (Render / Hugging Face Spaces / Docker), aby korzystać z własnego klucza Gemini/OpenAI.',
+        });
+      }
+
+      const rlCheck = consumeRateLimit();
+      if (!rlCheck.allowed) {
+        return makeResponse(
+          429,
+          {
+            detail: rlCheck.detail,
+            retry_after_seconds: rlCheck.retryAfter,
+            rate_limit: rlCheck.rateLimit,
+          },
+          {
+            'Retry-After': rlCheck.retryAfter,
+            'X-RateLimit-Limit': rlCheck.rateLimit.limit_per_minute,
+            'X-RateLimit-Remaining': rlCheck.rateLimit.remaining_minute,
+            'X-RateLimit-Reset': rlCheck.rateLimit.reset_seconds,
+          }
+        );
+      }
+
+      let payload = body;
+      if (typeof body === 'string') {
+        try {
+          payload = JSON.parse(body);
+        } catch (_err) {
+          return makeResponse(400, { detail: 'Nieprawidłowy format JSON żądania.' });
+        }
+      }
+
+      const question = String((payload && payload.question) || '').trim();
+      if (question.length < 2 || question.length > 1000) {
+        return makeResponse(422, { detail: 'Pytanie musi mieć od 2 do 1000 znaków.' });
+      }
+
+      const topK = Math.max(1, Math.min(8, parseInt(payload && payload.top_k, 10) || 4));
+      const documentIds = Array.isArray(payload && payload.document_ids)
+        ? Array.from(new Set(payload.document_ids))
+        : null;
+
+      const hits = searchChunks(question, store.chunks, documentIds, topK);
+      const synthesis = synthesizeGroundedAnswer(question, hits);
+      const citations = hits.map(function (h) {
+        return {
+          document_id: h.chunk.document_id,
+          filename: h.chunk.filename,
+          page_number: h.chunk.page_number,
+          chunk_index: h.chunk.chunk_index,
+          excerpt: h.excerpt,
+          score: h.score,
+        };
+      });
+
+      return makeResponse(
+        200,
+        {
+          answer: synthesis.answer,
+          citations: citations,
+          found_in_documents: synthesis.found_in_documents,
+          mode: 'demo',
+          model_used: MODEL_LABEL,
+          rate_limit: rlCheck.rateLimit,
+        },
+        {
+          'X-RateLimit-Limit': rlCheck.rateLimit.limit_per_minute,
+          'X-RateLimit-Remaining': rlCheck.rateLimit.remaining_minute,
+          'X-RateLimit-Reset': rlCheck.rateLimit.reset_seconds,
+        }
+      );
+    }
+
+    return makeResponse(404, { detail: 'Nieobsługiwany endpoint w trybie LiveDemo.' });
+  }
+
+  global.RagDemoAdapter = {
+    handle: handleRequest,
+    modelLabel: MODEL_LABEL,
+  };
+})(window);
