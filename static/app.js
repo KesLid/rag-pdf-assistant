@@ -1,0 +1,1564 @@
+(function () {
+  'use strict';
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
+  const MAX_QUESTION_LEN = 1000;
+  const MIN_QUESTION_LEN = 2;
+
+  /**
+   * Application state — BYOK API key is kept strictly in memory for the current tab session.
+   * Never persisted to localStorage, sessionStorage, cookies, or logs.
+   */
+  const state = {
+    serverMode: 'demo',
+    serverModel: 'demo-extractive',
+    totalPages: 0,
+    totalChunks: 0,
+    rateLimit: {
+      limit_per_minute: 10,
+      remaining_minute: 10,
+      limit_per_day: 100,
+      remaining_day: 100,
+      reset_seconds: 60,
+    },
+    documents: [],
+    selectedDocIds: new Set(),
+    hasInitializedSelection: false,
+    topK: 4,
+    providerOverride: 'default', // 'default' | 'demo' | 'gemini' | 'openai'
+    apiKey: '',
+    isSending: false,
+    isUploading: false,
+    isLoadingSamples: false,
+    messageCount: 0,
+    lockoutUntilMs: 0,
+    lockoutTotalSec: 0,
+    lockoutDetail: '',
+    countdownIntervalId: null,
+  };
+
+  /** Cached DOM elements */
+  const els = {
+    // Header
+    mobileSidebarToggle: document.getElementById('mobile-sidebar-toggle'),
+    mobileSidebarClose: document.getElementById('mobile-sidebar-close'),
+    mobileDocCount: document.getElementById('mobile-doc-count'),
+    headerModePill: document.getElementById('header-mode-pill'),
+    headerModeLabel: document.getElementById('header-mode-label'),
+    headerRateBadge: document.getElementById('header-rate-badge'),
+    headerRateText: document.getElementById('header-rate-text'),
+    headerRateFill: document.getElementById('header-rate-fill'),
+    apiSettingsToggle: document.getElementById('api-settings-toggle'),
+
+    // Overlay & Sidebar
+    overlayBackdrop: document.getElementById('overlay-backdrop'),
+    sidebar: document.getElementById('documents-sidebar'),
+    sidebarStatsChip: document.getElementById('sidebar-stats-chip'),
+    dropzone: document.getElementById('pdf-dropzone'),
+    fileInput: document.getElementById('pdf-file-input'),
+    uploadProgress: document.getElementById('upload-progress'),
+    uploadProgressLabel: document.getElementById('upload-progress-label'),
+    loadSamplesBtn: document.getElementById('load-samples-btn'),
+    docsScopeSummary: document.getElementById('docs-scope-summary'),
+    toggleAllDocsBtn: document.getElementById('toggle-all-docs-btn'),
+    documentsList: document.getElementById('documents-list'),
+    docsEmptyState: document.getElementById('docs-empty-state'),
+
+    // Sidebar Advanced Settings
+    sidebarTopkRange: document.getElementById('sidebar-topk-range'),
+    sidebarTopkValue: document.getElementById('sidebar-topk-value'),
+    sidebarProviderSelect: document.getElementById('sidebar-provider-select'),
+    sidebarApikeyGroup: document.getElementById('sidebar-apikey-group'),
+    sidebarApikeyInput: document.getElementById('sidebar-apikey-input'),
+    sidebarApikeyToggle: document.getElementById('sidebar-apikey-toggle'),
+
+    // API Drawer
+    apiDrawer: document.getElementById('api-settings-drawer'),
+    apiDrawerClose: document.getElementById('api-drawer-close'),
+    drawerServerMode: document.getElementById('drawer-server-mode'),
+    drawerServerModel: document.getElementById('drawer-server-model'),
+    drawerTotalPages: document.getElementById('drawer-total-pages'),
+    drawerTotalChunks: document.getElementById('drawer-total-chunks'),
+    drawerRateMinute: document.getElementById('drawer-rate-minute'),
+    drawerRateMinuteFill: document.getElementById('drawer-rate-minute-fill'),
+    drawerRateDay: document.getElementById('drawer-rate-day'),
+    drawerRateDayFill: document.getElementById('drawer-rate-day-fill'),
+    drawerProviderSelect: document.getElementById('drawer-provider-select'),
+    drawerApikeyGroup: document.getElementById('drawer-apikey-group'),
+    drawerApikeyInput: document.getElementById('drawer-apikey-input'),
+    drawerApikeyToggle: document.getElementById('drawer-apikey-toggle'),
+    drawerTopkRange: document.getElementById('drawer-topk-range'),
+    drawerTopkValue: document.getElementById('drawer-topk-value'),
+    resetSettingsBtn: document.getElementById('reset-settings-btn'),
+    saveDrawerBtn: document.getElementById('save-drawer-btn'),
+
+    // Main Q&A Stage
+    rateBanner: document.getElementById('rate-limit-banner'),
+    rateAlertTitle: document.getElementById('rate-alert-title'),
+    rateAlertDesc: document.getElementById('rate-alert-desc'),
+    rateAlertCountdown: document.getElementById('rate-alert-countdown'),
+    rateAlertBarFill: document.getElementById('rate-alert-bar-fill'),
+
+    chatScroll: document.getElementById('chat-scroll'),
+    emptyState: document.getElementById('empty-state'),
+    samplePromptsGrid: document.getElementById('sample-prompts-grid'),
+    conversationToolbar: document.getElementById('conversation-toolbar'),
+    conversationMeta: document.getElementById('conversation-meta'),
+    resetChatBtn: document.getElementById('reset-chat-btn'),
+    messagesFeed: document.getElementById('messages-feed'),
+
+    // Composer
+    askForm: document.getElementById('ask-form'),
+    composerScopeIndicator: document.getElementById('composer-scope-indicator'),
+    composerScopeText: document.getElementById('composer-scope-text'),
+    composerRateHint: document.getElementById('composer-rate-hint'),
+    charCounter: document.getElementById('char-counter'),
+    questionInput: document.getElementById('question-input'),
+    sendBtn: document.getElementById('send-btn'),
+    sendBtnLabel: document.getElementById('send-btn-label'),
+
+    // Toasts
+    toastStack: document.getElementById('toast-stack'),
+  };
+
+  /* ==========================================================================
+     Safe DOM & Formatting Helpers (zero innerHTML usage)
+     ========================================================================== */
+
+  function createIcon(symbolId, extraClass) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('class', extraClass ? 'icon ' + extraClass : 'icon');
+    const use = document.createElementNS(SVG_NS, 'use');
+    use.setAttribute('href', '#' + symbolId);
+    svg.appendChild(use);
+    return svg;
+  }
+
+  function formatBytes(bytes) {
+    const num = Number(bytes) || 0;
+    if (num < 1024) return num + ' B';
+    if (num < 1024 * 1024) return (num / 1024).toFixed(1).replace('.', ',') + ' KB';
+    return (num / (1024 * 1024)).toFixed(2).replace('.', ',') + ' MB';
+  }
+
+  function formatModeLabel(mode) {
+    switch (mode) {
+      case 'gemini':
+        return 'Gemini API';
+      case 'openai':
+        return 'OpenAI API';
+      case 'demo':
+      default:
+        return 'Tryb Demo';
+    }
+  }
+
+  function formatScorePercent(score) {
+    const clamped = Math.max(0, Math.min(1, Number(score) || 0));
+    return Math.round(clamped * 100) + '%';
+  }
+
+  function formatSecondsShort(sec) {
+    const s = Math.max(0, Math.ceil(Number(sec) || 0));
+    if (s < 60) return s + ' s';
+    const mins = Math.floor(s / 60);
+    const rem = s % 60;
+    return mins + ' min ' + String(rem).padStart(2, '0') + ' s';
+  }
+
+  function showToast(message, variant) {
+    const toast = document.createElement('div');
+    toast.className = 'toast' + (variant ? ' toast-' + variant : '');
+    toast.setAttribute('role', variant === 'error' ? 'alert' : 'status');
+
+    const iconName =
+      variant === 'success'
+        ? 'icon-check-circle'
+        : variant === 'error' || variant === 'warning'
+        ? 'icon-alert'
+        : 'icon-sparkles';
+
+    toast.appendChild(createIcon(iconName, 'icon-sm'));
+
+    const text = document.createElement('span');
+    text.textContent = String(message);
+    toast.appendChild(text);
+
+    els.toastStack.appendChild(toast);
+
+    window.setTimeout(function () {
+      if (toast.parentNode) {
+        toast.parentNode.removeChild(toast);
+      }
+    }, 4600);
+  }
+
+  /**
+   * Safely appends inline text with **bold** and [Document, str. X] citations
+   * using ONLY text nodes and DOM elements (never innerHTML).
+   */
+  function appendFormattedInline(parentEl, lineText) {
+    const tokenRegex = /(\*\*[^*]+\*\*|\[[^\]\n]{2,120}\])/g;
+    let lastIndex = 0;
+    let match;
+
+    while ((match = tokenRegex.exec(lineText)) !== null) {
+      if (match.index > lastIndex) {
+        parentEl.appendChild(document.createTextNode(lineText.slice(lastIndex, match.index)));
+      }
+
+      const token = match[0];
+      if (token.startsWith('**') && token.endsWith('**') && token.length > 4) {
+        const strong = document.createElement('strong');
+        strong.textContent = token.slice(2, -2);
+        parentEl.appendChild(strong);
+      } else if (
+        token.startsWith('[') &&
+        token.endsWith(']') &&
+        /(?:str\.?|strona|page|p\.)\s*\d+/i.test(token)
+      ) {
+        const pill = document.createElement('span');
+        pill.className = 'inline-citation-pill';
+        pill.textContent = token.slice(1, -1);
+        parentEl.appendChild(pill);
+      } else {
+        parentEl.appendChild(document.createTextNode(token));
+      }
+
+      lastIndex = tokenRegex.lastIndex;
+    }
+
+    if (lastIndex < lineText.length) {
+      parentEl.appendChild(document.createTextNode(lineText.slice(lastIndex)));
+    }
+  }
+
+  /**
+   * Renders multi-paragraph / bulleted assistant answers safely without innerHTML.
+   */
+  function renderFormattedAnswer(container, rawText) {
+    container.replaceChildren();
+    const text = String(rawText || '').trim();
+    if (!text) {
+      const p = document.createElement('p');
+      p.textContent = 'Brak treści odpowiedzi.';
+      container.appendChild(p);
+      return;
+    }
+
+    const lines = text.split(/\r?\n/);
+    let currentList = null;
+    let currentListType = null;
+    let paragraphLines = [];
+
+    function flushParagraph() {
+      if (!paragraphLines.length) return;
+      const p = document.createElement('p');
+      paragraphLines.forEach(function (line, idx) {
+        if (idx > 0) {
+          p.appendChild(document.createElement('br'));
+        }
+        appendFormattedInline(p, line);
+      });
+      container.appendChild(p);
+      paragraphLines = [];
+    }
+
+    function flushList() {
+      if (currentList) {
+        container.appendChild(currentList);
+        currentList = null;
+        currentListType = null;
+      }
+    }
+
+    lines.forEach(function (rawLine) {
+      const trimmed = rawLine.trim();
+
+      if (!trimmed) {
+        flushParagraph();
+        flushList();
+        return;
+      }
+
+      const bulletMatch = trimmed.match(/^(?:[-*•])\s+(.+)$/);
+      const orderedMatch = trimmed.match(/^\d+[.)]\s+(.+)$/);
+
+      if (bulletMatch) {
+        flushParagraph();
+        if (currentListType !== 'ul') {
+          flushList();
+          currentList = document.createElement('ul');
+          currentListType = 'ul';
+        }
+        const li = document.createElement('li');
+        appendFormattedInline(li, bulletMatch[1]);
+        currentList.appendChild(li);
+      } else if (orderedMatch) {
+        flushParagraph();
+        if (currentListType !== 'ol') {
+          flushList();
+          currentList = document.createElement('ol');
+          currentListType = 'ol';
+        }
+        const li = document.createElement('li');
+        appendFormattedInline(li, orderedMatch[1]);
+        currentList.appendChild(li);
+      } else {
+        flushList();
+        paragraphLines.push(trimmed);
+      }
+    });
+
+    flushParagraph();
+    flushList();
+  }
+
+  /* ==========================================================================
+     API Request Helpers
+     ========================================================================== */
+
+  async function parseJsonSafe(response) {
+    try {
+      return await response.json();
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  function extractErrorDetail(data, fallback) {
+    if (!data) return fallback;
+    if (typeof data.detail === 'string' && data.detail.trim()) return data.detail;
+    if (Array.isArray(data.detail) && data.detail.length > 0) {
+      const first = data.detail[0];
+      if (first && typeof first.msg === 'string') return first.msg;
+    }
+    if (typeof data.message === 'string' && data.message.trim()) return data.message;
+    return fallback;
+  }
+
+  function buildAuthHeaders() {
+    const headers = {};
+    if (state.providerOverride && state.providerOverride !== 'default') {
+      headers['X-LLM-Provider'] = state.providerOverride;
+      if (
+        (state.providerOverride === 'gemini' || state.providerOverride === 'openai') &&
+        state.apiKey.trim()
+      ) {
+        headers['X-API-Key'] = state.apiKey.trim();
+      }
+    }
+    return headers;
+  }
+
+  /* ==========================================================================
+     Rate Limit & 429 Countdown Management
+     ========================================================================== */
+
+  function isRateLocked() {
+    return Date.now() < state.lockoutUntilMs;
+  }
+
+  function applyRateLimitData(rl) {
+    if (!rl || typeof rl !== 'object') return;
+    if (typeof rl.limit_per_minute === 'number') state.rateLimit.limit_per_minute = rl.limit_per_minute;
+    if (typeof rl.remaining_minute === 'number') state.rateLimit.remaining_minute = rl.remaining_minute;
+    if (typeof rl.limit_per_day === 'number') state.rateLimit.limit_per_day = rl.limit_per_day;
+    if (typeof rl.remaining_day === 'number') state.rateLimit.remaining_day = rl.remaining_day;
+    if (typeof rl.reset_seconds === 'number') state.rateLimit.reset_seconds = rl.reset_seconds;
+
+    if (
+      state.rateLimit.remaining_minute <= 0 &&
+      state.rateLimit.reset_seconds > 0 &&
+      !isRateLocked()
+    ) {
+      startRateLockout(
+        state.rateLimit.reset_seconds,
+        'Osiągnięto limit zapytań na minutę. Odczekaj do odnowienia okna czasowego.'
+      );
+    }
+
+    renderRateLimitUI();
+  }
+
+  function startRateLockout(retrySeconds, detailMessage) {
+    const seconds = Math.max(1, Math.ceil(Number(retrySeconds) || 30));
+    state.lockoutTotalSec = seconds;
+    state.lockoutUntilMs = Date.now() + seconds * 1000;
+    state.lockoutDetail =
+      detailMessage ||
+      'Przekroczono limit zapytań. Przycisk wysyłania zostanie automatycznie odblokowany po zakończeniu odliczania.';
+    state.rateLimit.remaining_minute = 0;
+
+    if (state.countdownIntervalId) {
+      window.clearInterval(state.countdownIntervalId);
+    }
+
+    tickCountdown();
+    state.countdownIntervalId = window.setInterval(tickCountdown, 250);
+  }
+
+  function tickCountdown() {
+    const remainingMs = state.lockoutUntilMs - Date.now();
+    if (remainingMs <= 0) {
+      clearRateLockout(true);
+      return;
+    }
+
+    const remainingSec = Math.ceil(remainingMs / 1000);
+    const pct =
+      state.lockoutTotalSec > 0
+        ? Math.max(0, Math.min(100, (remainingMs / (state.lockoutTotalSec * 1000)) * 100))
+        : 0;
+
+    els.rateBanner.hidden = false;
+    els.rateBanner.classList.remove('is-warning');
+    els.rateAlertTitle.textContent = 'Przekroczono limit zapytań (HTTP 429)';
+    els.rateAlertDesc.textContent = state.lockoutDetail;
+    els.rateAlertCountdown.textContent = formatSecondsShort(remainingSec);
+    els.rateAlertBarFill.style.width = pct.toFixed(1) + '%';
+
+    updateSendControls();
+    renderRateLimitUI();
+  }
+
+  function clearRateLockout(refreshFromServer) {
+    if (state.countdownIntervalId) {
+      window.clearInterval(state.countdownIntervalId);
+      state.countdownIntervalId = null;
+    }
+    state.lockoutUntilMs = 0;
+    state.lockoutTotalSec = 0;
+    state.lockoutDetail = '';
+
+    els.rateBanner.hidden = true;
+    els.rateBanner.classList.remove('is-warning');
+    updateSendControls();
+
+    if (refreshFromServer) {
+      showToast('Limit zapytań został odnowiony — możesz kontynuować.', 'success');
+      fetchStatus();
+    }
+  }
+
+  function setProgressLevel(fillEl, ratio) {
+    const clamped = Math.max(0, Math.min(1, ratio));
+    fillEl.style.width = Math.round(clamped * 100) + '%';
+    fillEl.classList.remove('level-warn', 'level-blocked');
+    if (clamped <= 0) {
+      fillEl.classList.add('level-blocked');
+    } else if (clamped <= 0.35) {
+      fillEl.classList.add('level-warn');
+    }
+  }
+
+  function renderRateLimitUI() {
+    const rl = state.rateLimit;
+    const minLimit = Math.max(1, rl.limit_per_minute || 10);
+    const minRem = isRateLocked() ? 0 : Math.max(0, rl.remaining_minute);
+    const dayLimit = Math.max(1, rl.limit_per_day || 100);
+    const dayRem = Math.max(0, rl.remaining_day);
+
+    const minRatio = minRem / minLimit;
+    const dayRatio = dayRem / dayLimit;
+
+    // Header badge
+    els.headerRateText.textContent = 'Limit: ' + minRem + '/' + minLimit + ' na min.';
+    setProgressLevel(els.headerRateFill, minRatio);
+
+    els.headerRateBadge.classList.remove('state-warn', 'state-blocked');
+    if (minRem <= 0 || isRateLocked()) {
+      els.headerRateBadge.classList.add('state-blocked');
+    } else if (minRatio <= 0.35) {
+      els.headerRateBadge.classList.add('state-warn');
+    }
+
+    // Composer inline hint
+    els.composerRateHint.textContent = 'Pozostało: ' + minRem + '/' + minLimit + ' na min.';
+
+    // Drawer meters
+    els.drawerRateMinute.textContent = minRem + ' / ' + minLimit + ' pozostało';
+    setProgressLevel(els.drawerRateMinuteFill, minRatio);
+
+    els.drawerRateDay.textContent = dayRem + ' / ' + dayLimit + ' pozostało';
+    setProgressLevel(els.drawerRateDayFill, dayRatio);
+
+    // Non-blocking low-quota warning banner when 1-2 requests left
+    if (!isRateLocked()) {
+      if (minRem > 0 && minRem <= 2 && minLimit > 2) {
+        els.rateBanner.hidden = false;
+        els.rateBanner.classList.add('is-warning');
+        els.rateAlertTitle.textContent = 'Zbliżasz się do limitu zapytań';
+        els.rateAlertDesc.textContent =
+          'Pozostały jeszcze ' +
+          minRem +
+          ' z ' +
+          minLimit +
+          ' zapytań w bieżącej minucie (limit dzienny: ' +
+          dayRem +
+          '/' +
+          dayLimit +
+          ').';
+        els.rateAlertCountdown.textContent = formatSecondsShort(rl.reset_seconds || 60);
+        els.rateAlertBarFill.style.width = Math.round(minRatio * 100) + '%';
+      } else {
+        els.rateBanner.hidden = true;
+        els.rateBanner.classList.remove('is-warning');
+      }
+    }
+  }
+
+  /* ==========================================================================
+     Status, Mode & Settings Sync
+     ========================================================================== */
+
+  function renderModeAndStatus() {
+    const activeProvider =
+      state.providerOverride === 'default' ? state.serverMode : state.providerOverride;
+    const isByok = state.providerOverride !== 'default';
+
+    let label = formatModeLabel(activeProvider);
+    if (isByok) {
+      label += activeProvider === 'demo' ? ' (sesja)' : ' (BYOK)';
+    }
+
+    els.headerModeLabel.textContent = label;
+    els.headerModePill.classList.remove('mode-demo', 'mode-gemini', 'mode-openai');
+    els.headerModePill.classList.add(
+      activeProvider === 'gemini'
+        ? 'mode-gemini'
+        : activeProvider === 'openai'
+        ? 'mode-openai'
+        : 'mode-demo'
+    );
+
+    // Drawer status fields
+    els.drawerServerMode.textContent = formatModeLabel(state.serverMode);
+    els.drawerServerModel.textContent = state.serverModel || '—';
+    els.drawerTotalPages.textContent = String(state.totalPages);
+    els.drawerTotalChunks.textContent = String(state.totalChunks);
+  }
+
+  function syncSettingsUI() {
+    const needsKey = state.providerOverride === 'gemini' || state.providerOverride === 'openai';
+
+    els.sidebarTopkRange.value = String(state.topK);
+    els.sidebarTopkValue.textContent = String(state.topK);
+    els.drawerTopkRange.value = String(state.topK);
+    els.drawerTopkValue.textContent = String(state.topK);
+
+    els.sidebarProviderSelect.value = state.providerOverride;
+    els.drawerProviderSelect.value = state.providerOverride;
+
+    els.sidebarApikeyGroup.hidden = !needsKey;
+    els.drawerApikeyGroup.hidden = !needsKey;
+
+    if (els.sidebarApikeyInput.value !== state.apiKey) {
+      els.sidebarApikeyInput.value = state.apiKey;
+    }
+    if (els.drawerApikeyInput.value !== state.apiKey) {
+      els.drawerApikeyInput.value = state.apiKey;
+    }
+
+    const keyPlaceholder =
+      state.providerOverride === 'gemini'
+        ? 'AIza... (klucz Google Gemini API)'
+        : state.providerOverride === 'openai'
+        ? 'sk-... (klucz OpenAI API)'
+        : 'Wklej swój klucz API...';
+    els.sidebarApikeyInput.placeholder = keyPlaceholder;
+    els.drawerApikeyInput.placeholder = keyPlaceholder;
+
+    renderModeAndStatus();
+  }
+
+  /* ==========================================================================
+     Documents Rendering & Scope Selection
+     ========================================================================== */
+
+  function getEffectiveDocumentIds() {
+    if (state.documents.length === 0) return [];
+    if (state.selectedDocIds.size === state.documents.length) {
+      return null; // All documents selected -> backend searches entire index
+    }
+    return Array.from(state.selectedDocIds);
+  }
+
+  function renderDocuments() {
+    const docs = state.documents;
+    els.documentsList.replaceChildren();
+
+    els.sidebarStatsChip.textContent = docs.length + ' PDF';
+    els.mobileDocCount.textContent = String(docs.length);
+
+    const hasDocs = docs.length > 0;
+    els.docsEmptyState.hidden = hasDocs;
+    els.toggleAllDocsBtn.hidden = !hasDocs;
+
+    if (hasDocs) {
+      const allSelected = state.selectedDocIds.size === docs.length;
+      els.toggleAllDocsBtn.textContent = allSelected ? 'Odznacz wszystko' : 'Zaznacz wszystko';
+
+      if (allSelected) {
+        els.docsScopeSummary.textContent = 'Zakres: wszystkie dokumenty (' + docs.length + ')';
+        els.composerScopeText.textContent =
+          'Przeszukiwanie wszystkich dokumentów (' + docs.length + ' PDF)';
+        els.composerScopeIndicator.classList.remove('is-warning');
+      } else if (state.selectedDocIds.size > 0) {
+        els.docsScopeSummary.textContent =
+          'Zakres: wybrane (' + state.selectedDocIds.size + ' z ' + docs.length + ')';
+        els.composerScopeText.textContent =
+          'Zakres filtrowany: ' + state.selectedDocIds.size + ' z ' + docs.length + ' dokumentów';
+        els.composerScopeIndicator.classList.remove('is-warning');
+      } else {
+        els.docsScopeSummary.textContent = 'Nie zaznaczono dokumentów';
+        els.composerScopeText.textContent = 'Zaznacz przynajmniej jeden dokument PDF w panelu bocznym';
+        els.composerScopeIndicator.classList.add('is-warning');
+      }
+    } else {
+      els.docsScopeSummary.textContent = 'Brak zaindeksowanych plików';
+      els.composerScopeText.textContent = 'Wgraj plik PDF lub załaduj przykładową dokumentację';
+      els.composerScopeIndicator.classList.add('is-warning');
+    }
+
+    docs.forEach(function (doc) {
+      const isChecked = state.selectedDocIds.has(doc.id);
+      const li = document.createElement('li');
+      li.className = 'doc-item' + (isChecked ? ' is-selected' : '');
+
+      const checkboxWrap = document.createElement('div');
+      checkboxWrap.className = 'doc-checkbox-wrap';
+
+      const checkboxId = 'doc-cb-' + doc.id;
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.className = 'doc-checkbox';
+      checkbox.id = checkboxId;
+      checkbox.checked = isChecked;
+      checkbox.setAttribute('aria-label', 'Uwzględnij dokument ' + doc.filename);
+      checkbox.addEventListener('change', function () {
+        if (checkbox.checked) {
+          state.selectedDocIds.add(doc.id);
+        } else {
+          state.selectedDocIds.delete(doc.id);
+        }
+        renderDocuments();
+        updateSendControls();
+      });
+      checkboxWrap.appendChild(checkbox);
+
+      const info = document.createElement('div');
+      info.className = 'doc-info';
+
+      const nameLabel = document.createElement('label');
+      nameLabel.className = 'doc-name';
+      nameLabel.htmlFor = checkboxId;
+      nameLabel.textContent = doc.filename;
+      info.appendChild(nameLabel);
+
+      const meta = document.createElement('div');
+      meta.className = 'doc-meta';
+
+      const pageBadge = document.createElement('span');
+      pageBadge.className = 'meta-badge meta-badge-pages mono-num';
+      pageBadge.textContent = (doc.page_count || 0) + ' str.';
+      meta.appendChild(pageBadge);
+
+      const sizeBadge = document.createElement('span');
+      sizeBadge.className = 'meta-badge mono-num';
+      sizeBadge.textContent = formatBytes(doc.size_bytes);
+      meta.appendChild(sizeBadge);
+
+      if (doc.is_sample) {
+        const sampleBadge = document.createElement('span');
+        sampleBadge.className = 'meta-badge meta-badge-sample';
+        sampleBadge.textContent = 'Demo';
+        meta.appendChild(sampleBadge);
+      }
+
+      info.appendChild(meta);
+
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'doc-delete-btn';
+      deleteBtn.setAttribute('aria-label', 'Usuń dokument ' + doc.filename);
+      deleteBtn.title = 'Usuń dokument z indeksu';
+      deleteBtn.appendChild(createIcon('icon-trash', 'icon-sm'));
+      deleteBtn.addEventListener('click', function () {
+        handleDeleteDocument(doc, deleteBtn);
+      });
+
+      li.appendChild(checkboxWrap);
+      li.appendChild(info);
+      li.appendChild(deleteBtn);
+      els.documentsList.appendChild(li);
+    });
+
+    updateSendControls();
+  }
+
+  /* ==========================================================================
+     API Operations
+     ========================================================================== */
+
+  async function fetchStatus() {
+    try {
+      const response = await fetch('/api/status', {
+        headers: { Accept: 'application/json' },
+      });
+      if (!response.ok) return;
+      const data = await parseJsonSafe(response);
+      if (!data) return;
+
+      if (data.mode) state.serverMode = data.mode;
+      if (data.model) state.serverModel = data.model;
+      state.totalPages = Number(data.total_pages) || 0;
+      state.totalChunks = Number(data.total_chunks) || 0;
+
+      renderModeAndStatus();
+      applyRateLimitData(data.rate_limit);
+    } catch (_err) {
+      // Quiet fallback; user will get explicit feedback if an action fails
+    }
+  }
+
+  async function fetchDocuments(autoSelectNewIds) {
+    try {
+      const response = await fetch('/api/documents', {
+        headers: { Accept: 'application/json' },
+      });
+      if (!response.ok) {
+        throw new Error('Nie udało się pobrać listy dokumentów.');
+      }
+      const data = await parseJsonSafe(response);
+      const docs = data && Array.isArray(data.documents) ? data.documents : [];
+
+      const previousIds = new Set(state.documents.map(function (d) { return d.id; }));
+      state.documents = docs;
+
+      if (!state.hasInitializedSelection) {
+        state.selectedDocIds = new Set(docs.map(function (d) { return d.id; }));
+        state.hasInitializedSelection = true;
+      } else {
+        // Keep still-existing selected IDs
+        const currentIds = new Set(docs.map(function (d) { return d.id; }));
+        state.selectedDocIds.forEach(function (id) {
+          if (!currentIds.has(id)) {
+            state.selectedDocIds.delete(id);
+          }
+        });
+        // Auto-select newly added docs when requested
+        if (autoSelectNewIds) {
+          docs.forEach(function (d) {
+            if (!previousIds.has(d.id)) {
+              state.selectedDocIds.add(d.id);
+            }
+          });
+        }
+      }
+
+      renderDocuments();
+    } catch (err) {
+      showToast(err.message || 'Błąd połączenia podczas pobierania dokumentów.', 'error');
+    }
+  }
+
+  async function handleFileUpload(file) {
+    if (!file || state.isUploading) return;
+
+    const lowerName = (file.name || '').toLowerCase();
+    if (!lowerName.endsWith('.pdf')) {
+      showToast('Obsługiwane są wyłącznie pliki w formacie PDF (.pdf).', 'error');
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      showToast('Plik przekracza maksymalny rozmiar 10 MB.', 'error');
+      return;
+    }
+    if (file.size === 0) {
+      showToast('Wybrany plik PDF jest pusty.', 'error');
+      return;
+    }
+
+    state.isUploading = true;
+    els.uploadProgress.hidden = false;
+    els.uploadProgressLabel.textContent = 'Indeksowanie: ' + file.name;
+
+    try {
+      const formData = new FormData();
+      formData.append('file', file, file.name);
+
+      const response = await fetch('/api/documents/upload', {
+        method: 'POST',
+        body: formData,
+      });
+
+      const data = await parseJsonSafe(response);
+
+      if (response.status === 429) {
+        const retryAfter =
+          (data && data.retry_after_seconds) ||
+          Number(response.headers.get('Retry-After')) ||
+          30;
+        if (data && data.rate_limit) applyRateLimitData(data.rate_limit);
+        startRateLockout(
+          retryAfter,
+          extractErrorDetail(data, 'Przekroczono limit zapytań podczas wgrywania pliku.')
+        );
+        showToast('Limit zapytań przekroczony (429). Odczekaj chwilę.', 'error');
+        return;
+      }
+
+      if (response.status === 413) {
+        showToast(
+          extractErrorDetail(data, 'Plik PDF jest zbyt duży (maksymalnie 10 MB).'),
+          'error'
+        );
+        return;
+      }
+
+      if (response.status === 400) {
+        showToast(
+          extractErrorDetail(data, 'Nieprawidłowy plik PDF lub brak czytelnego tekstu.'),
+          'error'
+        );
+        return;
+      }
+
+      if (!response.ok) {
+        showToast(
+          extractErrorDetail(data, 'Nie udało się wgrać dokumentu PDF (kod ' + response.status + ').'),
+          'error'
+        );
+        return;
+      }
+
+      if (data && data.document && data.document.id) {
+        state.selectedDocIds.add(data.document.id);
+      }
+
+      await Promise.all([fetchDocuments(true), fetchStatus()]);
+
+      const pageCount = data && data.document ? data.document.page_count : null;
+      const successMsg =
+        (data && data.message) ||
+        'Zaindeksowano ' + file.name + (pageCount ? ' (' + pageCount + ' str.)' : '') + '.';
+      showToast(successMsg, 'success');
+    } catch (_err) {
+      showToast('Błąd sieci podczas wgrywania pliku PDF.', 'error');
+    } finally {
+      state.isUploading = false;
+      els.uploadProgress.hidden = true;
+      els.fileInput.value = '';
+    }
+  }
+
+  async function handleLoadSamples() {
+    if (state.isLoadingSamples) return;
+    state.isLoadingSamples = true;
+    els.loadSamplesBtn.disabled = true;
+
+    try {
+      const response = await fetch('/api/documents/load-samples', {
+        method: 'POST',
+        headers: { Accept: 'application/json' },
+      });
+      const data = await parseJsonSafe(response);
+
+      if (!response.ok) {
+        showToast(
+          extractErrorDetail(data, 'Nie udało się załadować przykładowych dokumentów.'),
+          'error'
+        );
+        return;
+      }
+
+      await Promise.all([fetchDocuments(true), fetchStatus()]);
+
+      const loadedCount = data && typeof data.loaded_count === 'number' ? data.loaded_count : 0;
+      if (loadedCount > 0) {
+        showToast('Załadowano przykładowe pliki PDF (' + loadedCount + ').', 'success');
+      } else {
+        showToast('Przykładowe dokumenty PDF są już obecne w indeksie.', 'success');
+      }
+    } catch (_err) {
+      showToast('Błąd połączenia podczas ładowania przykładowych dokumentów.', 'error');
+    } finally {
+      state.isLoadingSamples = false;
+      els.loadSamplesBtn.disabled = false;
+    }
+  }
+
+  async function handleDeleteDocument(doc, triggerBtn) {
+    if (triggerBtn) triggerBtn.disabled = true;
+
+    try {
+      const response = await fetch('/api/documents/' + encodeURIComponent(doc.id), {
+        method: 'DELETE',
+        headers: { Accept: 'application/json' },
+      });
+      const data = await parseJsonSafe(response);
+
+      if (!response.ok) {
+        showToast(extractErrorDetail(data, 'Nie udało się usunąć dokumentu.'), 'error');
+        if (triggerBtn) triggerBtn.disabled = false;
+        return;
+      }
+
+      state.selectedDocIds.delete(doc.id);
+      await Promise.all([fetchDocuments(false), fetchStatus()]);
+      showToast('Usunięto dokument: ' + doc.filename, 'success');
+    } catch (_err) {
+      showToast('Błąd sieci podczas usuwania dokumentu.', 'error');
+      if (triggerBtn) triggerBtn.disabled = false;
+    }
+  }
+
+  /* ==========================================================================
+     Conversation Rendering (User Bubble + Structured AI Answer & Citations)
+     ========================================================================== */
+
+  function scrollToBottom() {
+    window.requestAnimationFrame(function () {
+      els.chatScroll.scrollTop = els.chatScroll.scrollHeight;
+    });
+  }
+
+  function updateConversationVisibility() {
+    const hasMessages = state.messageCount > 0;
+    els.emptyState.hidden = hasMessages;
+    els.conversationToolbar.hidden = !hasMessages;
+    if (hasMessages) {
+      const qLabel =
+        state.messageCount === 1
+          ? '1 pytanie w sesji'
+          : state.messageCount < 5
+          ? state.messageCount + ' pytania w sesji'
+          : state.messageCount + ' pytań w sesji';
+      els.conversationMeta.textContent = qLabel;
+    }
+  }
+
+  function appendUserMessage(questionText) {
+    const row = document.createElement('div');
+    row.className = 'msg-row-user';
+
+    const bubble = document.createElement('div');
+    bubble.className = 'user-bubble';
+    bubble.textContent = questionText;
+
+    row.appendChild(bubble);
+    els.messagesFeed.appendChild(row);
+    scrollToBottom();
+  }
+
+  function appendLoadingCard() {
+    const row = document.createElement('div');
+    row.className = 'msg-row-assistant';
+
+    const card = document.createElement('article');
+    card.className = 'answer-card';
+    card.setAttribute('aria-busy', 'true');
+
+    const loading = document.createElement('div');
+    loading.className = 'answer-loading';
+
+    const spinner = document.createElement('span');
+    spinner.className = 'spinner';
+    spinner.setAttribute('aria-hidden', 'true');
+
+    const label = document.createElement('span');
+    label.textContent = 'Przeszukiwanie zaindeksowanych stron PDF i weryfikacja źródeł…';
+
+    loading.appendChild(spinner);
+    loading.appendChild(label);
+    card.appendChild(loading);
+    row.appendChild(card);
+    els.messagesFeed.appendChild(row);
+    scrollToBottom();
+
+    return { row: row, card: card };
+  }
+
+  function buildCitationCard(citation, index, openByDefault) {
+    const card = document.createElement('div');
+    card.className = 'citation-card' + (openByDefault ? ' is-open' : '');
+
+    const excerptPanelId =
+      'citation-excerpt-' + Date.now() + '-' + index + '-' + Math.floor(Math.random() * 10000);
+
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'citation-trigger';
+    trigger.setAttribute('aria-expanded', openByDefault ? 'true' : 'false');
+    trigger.setAttribute('aria-controls', excerptPanelId);
+
+    const left = document.createElement('div');
+    left.className = 'citation-trigger-left';
+
+    const pageBadge = document.createElement('span');
+    pageBadge.className = 'page-bookmark-badge mono-num';
+    pageBadge.appendChild(createIcon('icon-bookmark', 'icon-xs'));
+    const pageText = document.createElement('span');
+    pageText.textContent = 'Strona ' + (citation.page_number || '?');
+    pageBadge.appendChild(pageText);
+
+    const filenameEl = document.createElement('span');
+    filenameEl.className = 'citation-filename';
+    filenameEl.textContent = citation.filename || 'Dokument PDF';
+
+    left.appendChild(pageBadge);
+    left.appendChild(filenameEl);
+
+    const right = document.createElement('div');
+    right.className = 'citation-trigger-right';
+
+    const scorePill = document.createElement('span');
+    scorePill.className = 'score-pill mono-num';
+    scorePill.textContent = 'Trafność ' + formatScorePercent(citation.score);
+
+    const chevron = createIcon('icon-chevron', 'icon-sm citation-chevron');
+
+    right.appendChild(scorePill);
+    right.appendChild(chevron);
+
+    trigger.appendChild(left);
+    trigger.appendChild(right);
+
+    const excerptWrap = document.createElement('div');
+    excerptWrap.className = 'citation-excerpt-wrap';
+    excerptWrap.id = excerptPanelId;
+    excerptWrap.hidden = !openByDefault;
+
+    const excerptLabel = document.createElement('p');
+    excerptLabel.className = 'citation-excerpt-label';
+    const chunkSuffix =
+      typeof citation.chunk_index === 'number'
+        ? ' · fragment #' + (citation.chunk_index + 1)
+        : '';
+    excerptLabel.textContent =
+      'Cytowany fragment z dokumentu (Strona ' + (citation.page_number || '?') + chunkSuffix + ')';
+
+    const quote = document.createElement('blockquote');
+    quote.className = 'citation-excerpt-quote';
+    quote.textContent = citation.excerpt || 'Brak podglądu fragmentu.';
+
+    excerptWrap.appendChild(excerptLabel);
+    excerptWrap.appendChild(quote);
+
+    trigger.addEventListener('click', function () {
+      const willOpen = excerptWrap.hidden;
+      excerptWrap.hidden = !willOpen;
+      trigger.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      card.classList.toggle('is-open', willOpen);
+    });
+
+    card.appendChild(trigger);
+    card.appendChild(excerptWrap);
+    return card;
+  }
+
+  function renderAnswerIntoCard(card, data) {
+    card.replaceChildren();
+    card.removeAttribute('aria-busy');
+    card.classList.remove('is-error');
+
+    // Header row with grounding badge + model badge
+    const header = document.createElement('div');
+    header.className = 'answer-header';
+
+    const badges = document.createElement('div');
+    badges.className = 'answer-badges';
+
+    const grounded = Boolean(data.found_in_documents);
+    const groundingBadge = document.createElement('span');
+    groundingBadge.className =
+      'grounding-badge ' + (grounded ? 'is-grounded' : 'is-ungrounded');
+    groundingBadge.appendChild(
+      createIcon(grounded ? 'icon-check-circle' : 'icon-alert', 'icon-xs')
+    );
+    const groundingText = document.createElement('span');
+    groundingText.textContent = grounded
+      ? 'Potwierdzone w źródłach'
+      : 'Brak informacji w dokumentach';
+    groundingBadge.appendChild(groundingText);
+    badges.appendChild(groundingBadge);
+
+    const modelBadge = document.createElement('span');
+    modelBadge.className = 'model-badge mono-num';
+    const modeLabel = formatModeLabel(data.mode || state.serverMode);
+    const modelLabel = data.model_used ? ' · ' + data.model_used : '';
+    modelBadge.textContent = modeLabel + modelLabel;
+    badges.appendChild(modelBadge);
+
+    header.appendChild(badges);
+    card.appendChild(header);
+
+    // Formatted answer body
+    const body = document.createElement('div');
+    body.className = 'answer-body';
+    renderFormattedAnswer(body, data.answer);
+    card.appendChild(body);
+
+    // Interactive Citations Section
+    const citations = Array.isArray(data.citations) ? data.citations : [];
+    if (citations.length > 0) {
+      const citationsSection = document.createElement('section');
+      citationsSection.className = 'citations-section';
+      citationsSection.setAttribute('aria-label', 'Źródła i numery stron');
+
+      const citHeader = document.createElement('div');
+      citHeader.className = 'citations-header';
+
+      const citTitle = document.createElement('h3');
+      citTitle.className = 'citations-title';
+      citTitle.appendChild(createIcon('icon-doc', 'icon-sm'));
+      const citTitleText = document.createElement('span');
+      citTitleText.textContent = 'Źródła i numery stron (' + citations.length + ')';
+      citTitle.appendChild(citTitleText);
+
+      const citHint = document.createElement('span');
+      citHint.className = 'citations-hint';
+      citHint.textContent = 'Kliknij źródło, aby rozwinąć dokładny cytat';
+
+      citHeader.appendChild(citTitle);
+      citHeader.appendChild(citHint);
+      citationsSection.appendChild(citHeader);
+
+      const citList = document.createElement('div');
+      citList.className = 'citations-list';
+      citations.forEach(function (citation, idx) {
+        citList.appendChild(buildCitationCard(citation, idx, idx === 0));
+      });
+
+      citationsSection.appendChild(citList);
+      card.appendChild(citationsSection);
+    }
+
+    scrollToBottom();
+  }
+
+  function renderErrorIntoCard(card, title, detail) {
+    card.replaceChildren();
+    card.removeAttribute('aria-busy');
+    card.classList.add('is-error');
+
+    const header = document.createElement('div');
+    header.className = 'answer-header';
+
+    const badge = document.createElement('span');
+    badge.className = 'grounding-badge is-ungrounded';
+    badge.appendChild(createIcon('icon-alert', 'icon-xs'));
+    const badgeText = document.createElement('span');
+    badgeText.textContent = title;
+    badge.appendChild(badgeText);
+    header.appendChild(badge);
+    card.appendChild(header);
+
+    const body = document.createElement('div');
+    body.className = 'answer-body';
+    const p = document.createElement('p');
+    p.textContent = detail;
+    body.appendChild(p);
+    card.appendChild(body);
+
+    scrollToBottom();
+  }
+
+  /* ==========================================================================
+     Ask Question Flow
+     ========================================================================== */
+
+  function updateSendControls() {
+    const locked = isRateLocked();
+    const text = els.questionInput.value.trim();
+    const hasSelectedDocs = state.documents.length > 0 && state.selectedDocIds.size > 0;
+
+    if (locked) {
+      const remSec = Math.max(1, Math.ceil((state.lockoutUntilMs - Date.now()) / 1000));
+      els.sendBtn.disabled = true;
+      els.sendBtnLabel.textContent = 'Odczekaj ' + remSec + ' s';
+    } else if (state.isSending) {
+      els.sendBtn.disabled = true;
+      els.sendBtnLabel.textContent = 'Analizowanie…';
+    } else {
+      els.sendBtn.disabled = text.length < MIN_QUESTION_LEN || !hasSelectedDocs;
+      els.sendBtnLabel.textContent = 'Wyślij';
+    }
+
+    // Disable sample prompt cards while locked or sending
+    const promptBtns = els.samplePromptsGrid.querySelectorAll('.prompt-card');
+    promptBtns.forEach(function (btn) {
+      btn.disabled = locked || state.isSending;
+    });
+  }
+
+  function autoResizeTextarea() {
+    els.questionInput.style.height = 'auto';
+    els.questionInput.style.height = Math.min(els.questionInput.scrollHeight, 150) + 'px';
+
+    const len = els.questionInput.value.length;
+    els.charCounter.textContent = len + ' / ' + MAX_QUESTION_LEN;
+    els.charCounter.classList.toggle('is-near-limit', len >= 850);
+    updateSendControls();
+  }
+
+  async function submitQuestion(rawQuestion) {
+    const question = String(rawQuestion || '').trim();
+    if (state.isSending) return;
+
+    if (isRateLocked()) {
+      showToast('Limit zapytań aktywny — poczekaj na zakończenie odliczania.', 'warning');
+      return;
+    }
+
+    if (question.length < MIN_QUESTION_LEN) {
+      showToast('Wpisz dłuższe pytanie (co najmniej 2 znaki).', 'warning');
+      return;
+    }
+
+    if (question.length > MAX_QUESTION_LEN) {
+      showToast('Pytanie może mieć maksymalnie 1000 znaków.', 'warning');
+      return;
+    }
+
+    if (state.documents.length === 0) {
+      showToast('Najpierw wgraj plik PDF lub kliknij „Załaduj przykładowe PDF”.', 'warning');
+      return;
+    }
+
+    if (state.selectedDocIds.size === 0) {
+      showToast('Zaznacz przynajmniej jeden dokument PDF w panelu bocznym.', 'warning');
+      return;
+    }
+
+    if (
+      (state.providerOverride === 'gemini' || state.providerOverride === 'openai') &&
+      !state.apiKey.trim()
+    ) {
+      showToast(
+        'Podaj klucz API w Ustawieniach API lub przełącz dostawcę na Tryb Demo / Domyślny serwera.',
+        'warning'
+      );
+      openApiDrawer();
+      els.drawerApikeyInput.focus();
+      return;
+    }
+
+    state.isSending = true;
+    state.messageCount += 1;
+    updateConversationVisibility();
+
+    els.questionInput.value = '';
+    autoResizeTextarea();
+
+    appendUserMessage(question);
+    const loadingHandle = appendLoadingCard();
+
+    try {
+      const headers = Object.assign(
+        {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        buildAuthHeaders()
+      );
+
+      const payload = {
+        question: question,
+        document_ids: getEffectiveDocumentIds(),
+        top_k: state.topK,
+      };
+
+      const response = await fetch('/api/ask', {
+        method: 'POST',
+        headers: headers,
+        body: JSON.stringify(payload),
+      });
+
+      const data = await parseJsonSafe(response);
+
+      if (response.status === 429) {
+        const retryAfter =
+          (data && data.retry_after_seconds) ||
+          Number(response.headers.get('Retry-After')) ||
+          30;
+        const detail = extractErrorDetail(
+          data,
+          'Osiągnięto limit zapytań na minutę. Odczekaj do zakończenia odliczania.'
+        );
+        if (data && data.rate_limit) {
+          applyRateLimitData(data.rate_limit);
+        }
+        startRateLockout(retryAfter, detail);
+        renderErrorIntoCard(
+          loadingHandle.card,
+          'Limit zapytań (HTTP 429)',
+          detail + ' Możesz ponowić pytanie za ' + formatSecondsShort(retryAfter) + '.'
+        );
+        // Restore question into input so user does not lose their typing
+        els.questionInput.value = question;
+        autoResizeTextarea();
+        return;
+      }
+
+      if (!response.ok) {
+        const errDetail = extractErrorDetail(
+          data,
+          'Nie udało się uzyskać odpowiedzi (HTTP ' + response.status + ').'
+        );
+        renderErrorIntoCard(loadingHandle.card, 'Błąd przetwarzania zapytania', errDetail);
+        showToast(errDetail, 'error');
+        return;
+      }
+
+      if (data && data.rate_limit) {
+        applyRateLimitData(data.rate_limit);
+      }
+      renderAnswerIntoCard(loadingHandle.card, data || {});
+    } catch (_err) {
+      renderErrorIntoCard(
+        loadingHandle.card,
+        'Błąd połączenia',
+        'Nie udało się połączyć z serwerem aplikacji. Sprawdź połączenie i spróbuj ponownie.'
+      );
+      showToast('Błąd sieci podczas wysyłania pytania.', 'error');
+    } finally {
+      state.isSending = false;
+      updateSendControls();
+    }
+  }
+
+  /* ==========================================================================
+     Drawers, Mobile Sidebar & Event Wiring
+     ========================================================================== */
+
+  function openApiDrawer() {
+    closeMobileSidebar();
+    els.apiDrawer.hidden = false;
+    els.overlayBackdrop.hidden = false;
+    els.apiSettingsToggle.setAttribute('aria-expanded', 'true');
+    fetchStatus();
+  }
+
+  function closeApiDrawer() {
+    els.apiDrawer.hidden = true;
+    els.apiSettingsToggle.setAttribute('aria-expanded', 'false');
+    if (!els.sidebar.classList.contains('is-open')) {
+      els.overlayBackdrop.hidden = true;
+    }
+  }
+
+  function openMobileSidebar() {
+    closeApiDrawer();
+    els.sidebar.classList.add('is-open');
+    els.overlayBackdrop.hidden = false;
+    els.mobileSidebarToggle.setAttribute('aria-expanded', 'true');
+  }
+
+  function closeMobileSidebar() {
+    els.sidebar.classList.remove('is-open');
+    els.mobileSidebarToggle.setAttribute('aria-expanded', 'false');
+    if (els.apiDrawer.hidden) {
+      els.overlayBackdrop.hidden = true;
+    }
+  }
+
+  function togglePasswordVisibility(inputEl) {
+    inputEl.type = inputEl.type === 'password' ? 'text' : 'password';
+  }
+
+  function bindEvents() {
+    // Header & drawers
+    els.apiSettingsToggle.addEventListener('click', function () {
+      if (els.apiDrawer.hidden) {
+        openApiDrawer();
+      } else {
+        closeApiDrawer();
+      }
+    });
+    els.apiDrawerClose.addEventListener('click', closeApiDrawer);
+    els.saveDrawerBtn.addEventListener('click', closeApiDrawer);
+
+    els.mobileSidebarToggle.addEventListener('click', openMobileSidebar);
+    els.mobileSidebarClose.addEventListener('click', closeMobileSidebar);
+
+    els.overlayBackdrop.addEventListener('click', function () {
+      closeApiDrawer();
+      closeMobileSidebar();
+    });
+
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') {
+        closeApiDrawer();
+        closeMobileSidebar();
+      }
+    });
+
+    // Dropzone click, keyboard & drag-and-drop
+    els.dropzone.addEventListener('click', function () {
+      els.fileInput.click();
+    });
+
+    els.dropzone.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        els.fileInput.click();
+      }
+    });
+
+    els.fileInput.addEventListener('change', function () {
+      if (els.fileInput.files && els.fileInput.files[0]) {
+        handleFileUpload(els.fileInput.files[0]);
+      }
+    });
+
+    ['dragenter', 'dragover'].forEach(function (evtName) {
+      els.dropzone.addEventListener(evtName, function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        els.dropzone.classList.add('is-dragover');
+      });
+    });
+
+    ['dragleave', 'drop'].forEach(function (evtName) {
+      els.dropzone.addEventListener(evtName, function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        els.dropzone.classList.remove('is-dragover');
+      });
+    });
+
+    els.dropzone.addEventListener('drop', function (event) {
+      const files = event.dataTransfer && event.dataTransfer.files;
+      if (files && files[0]) {
+        handleFileUpload(files[0]);
+      }
+    });
+
+    // Load samples & toggle all docs
+    els.loadSamplesBtn.addEventListener('click', handleLoadSamples);
+
+    els.toggleAllDocsBtn.addEventListener('click', function () {
+      const allSelected = state.selectedDocIds.size === state.documents.length;
+      if (allSelected) {
+        state.selectedDocIds.clear();
+      } else {
+        state.selectedDocIds = new Set(
+          state.documents.map(function (d) {
+            return d.id;
+          })
+        );
+      }
+      renderDocuments();
+    });
+
+    // Synchronized Settings (Sidebar <-> Drawer)
+    function onTopKChange(val) {
+      const parsed = Math.max(1, Math.min(8, parseInt(val, 10) || 4));
+      state.topK = parsed;
+      syncSettingsUI();
+    }
+
+    function onProviderChange(val) {
+      state.providerOverride = val || 'default';
+      syncSettingsUI();
+    }
+
+    function onApiKeyChange(val) {
+      state.apiKey = val || '';
+      syncSettingsUI();
+    }
+
+    els.sidebarTopkRange.addEventListener('input', function () {
+      onTopKChange(els.sidebarTopkRange.value);
+    });
+    els.drawerTopkRange.addEventListener('input', function () {
+      onTopKChange(els.drawerTopkRange.value);
+    });
+
+    els.sidebarProviderSelect.addEventListener('change', function () {
+      onProviderChange(els.sidebarProviderSelect.value);
+    });
+    els.drawerProviderSelect.addEventListener('change', function () {
+      onProviderChange(els.drawerProviderSelect.value);
+    });
+
+    els.sidebarApikeyInput.addEventListener('input', function () {
+      onApiKeyChange(els.sidebarApikeyInput.value);
+    });
+    els.drawerApikeyInput.addEventListener('input', function () {
+      onApiKeyChange(els.drawerApikeyInput.value);
+    });
+
+    els.sidebarApikeyToggle.addEventListener('click', function () {
+      togglePasswordVisibility(els.sidebarApikeyInput);
+    });
+    els.drawerApikeyToggle.addEventListener('click', function () {
+      togglePasswordVisibility(els.drawerApikeyInput);
+    });
+
+    els.resetSettingsBtn.addEventListener('click', function () {
+      state.topK = 4;
+      state.providerOverride = 'default';
+      state.apiKey = '';
+      syncSettingsUI();
+      showToast('Przywrócono domyślne ustawienia sesji.', 'success');
+    });
+
+    // Sample question cards
+    els.samplePromptsGrid.addEventListener('click', function (event) {
+      const card = event.target.closest('.prompt-card');
+      if (!card || card.disabled) return;
+      const question = card.getAttribute('data-question');
+      if (question) {
+        submitQuestion(question);
+      }
+    });
+
+    // Reset conversation
+    els.resetChatBtn.addEventListener('click', function () {
+      state.messageCount = 0;
+      els.messagesFeed.replaceChildren();
+      updateConversationVisibility();
+      els.questionInput.focus();
+    });
+
+    // Composer form & keyboard
+    els.questionInput.addEventListener('input', autoResizeTextarea);
+
+    els.questionInput.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        if (!els.sendBtn.disabled) {
+          submitQuestion(els.questionInput.value);
+        }
+      }
+    });
+
+    els.askForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      submitQuestion(els.questionInput.value);
+    });
+  }
+
+  /* ==========================================================================
+     Bootstrap
+     ========================================================================== */
+
+  async function init() {
+    bindEvents();
+    syncSettingsUI();
+    autoResizeTextarea();
+    updateConversationVisibility();
+    await Promise.all([fetchStatus(), fetchDocuments(true)]);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();

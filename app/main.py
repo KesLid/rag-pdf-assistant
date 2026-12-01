@@ -1,0 +1,258 @@
+"""FastAPI application entrypoint for the RAG PDF Assistant."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Optional
+
+from fastapi import FastAPI, File, Header, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from app.config import PROJECT_ROOT, Settings, get_settings
+from app.llm_client import LLMClientError, MultiModeLLMClient
+from app.models import (
+    AskRequest,
+    AskResponse,
+    DeleteDocumentResponse,
+    DocumentsListResponse,
+    HealthResponse,
+    LoadSamplesResponse,
+    StatusResponse,
+    UploadResponse,
+)
+from app.pdf_processor import is_valid_pdf_magic
+from app.rag_engine import HybridRAGEngine
+from app.rate_limiter import SlidingWindowRateLimiter, extract_client_ip
+from app.storage import DocumentStorage
+
+
+def create_app(settings: Optional[Settings] = None) -> FastAPI:
+    """Build and wire the FastAPI application with configurable settings."""
+    cfg = settings or get_settings()
+    static_dir = PROJECT_ROOT / "static"
+    static_dir.mkdir(parents=True, exist_ok=True)
+
+    storage = DocumentStorage(
+        data_dir=cfg.data_path,
+        sample_docs_dir=cfg.sample_docs_path,
+    )
+    rate_limiter = SlidingWindowRateLimiter(
+        limit_per_minute=cfg.rate_limit_per_minute,
+        limit_per_day=cfg.rate_limit_per_day,
+    )
+    rag_engine = HybridRAGEngine()
+    llm_client = MultiModeLLMClient(settings=cfg)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        storage.load_from_disk()
+        if cfg.auto_load_samples and storage.count_documents() == 0:
+            storage.load_sample_documents()
+        yield
+
+    app = FastAPI(
+        title="Asystent AI do przeszukiwania dokumentacji i plików PDF (RAG)",
+        version=cfg.app_version,
+        lifespan=lifespan,
+    )
+
+    app.state.settings = cfg
+    app.state.storage = storage
+    app.state.rate_limiter = rate_limiter
+    app.state.rag_engine = rag_engine
+    app.state.llm_client = llm_client
+
+    app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+
+    @app.get("/", include_in_schema=False)
+    async def serve_index():
+        index_file = static_dir / "index.html"
+        if not index_file.exists():
+            raise HTTPException(
+                status_code=404,
+                detail="Brak pliku static/index.html.",
+            )
+        return FileResponse(str(index_file))
+
+    @app.get("/api/health", response_model=HealthResponse)
+    async def health() -> HealthResponse:
+        return HealthResponse(
+            status="ok",
+            mode=cfg.effective_provider,
+            documents_count=storage.count_documents(),
+            version=cfg.app_version,
+        )
+
+    @app.get("/api/status", response_model=StatusResponse)
+    async def status(request: Request) -> StatusResponse:
+        client_ip = extract_client_ip(request)
+        docs_count, total_pages, total_chunks = storage.get_stats()
+        return StatusResponse(
+            mode=cfg.effective_provider,
+            model=cfg.effective_model,
+            documents_count=docs_count,
+            total_pages=total_pages,
+            total_chunks=total_chunks,
+            rate_limit=rate_limiter.peek(client_ip),
+        )
+
+    @app.get("/api/documents", response_model=DocumentsListResponse)
+    async def list_documents() -> DocumentsListResponse:
+        return DocumentsListResponse(documents=storage.list_documents())
+
+    @app.post(
+        "/api/documents/upload",
+        response_model=UploadResponse,
+        status_code=201,
+    )
+    async def upload_document(
+        request: Request,
+        file: UploadFile = File(...),
+    ):
+        client_ip = extract_client_ip(request)
+        allowed, rate_info, retry_after = rate_limiter.check_and_consume(client_ip)
+        if not allowed:
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "detail": (
+                        f"Przekroczono limit zapytań ({cfg.rate_limit_per_minute}/min "
+                        f"lub {cfg.rate_limit_per_day}/dzień). Spróbuj ponownie za {retry_after} s."
+                    ),
+                    "retry_after_seconds": retry_after,
+                    "rate_limit": rate_info.model_dump(),
+                },
+                headers=rate_limiter.headers_for(rate_info, retry_after=retry_after),
+            )
+
+        raw_name = (file.filename or "").strip()
+        safe_filename = Path(raw_name).name
+        if not safe_filename or not safe_filename.lower().endswith(".pdf"):
+            raise HTTPException(
+                status_code=400,
+                detail="Dozwolone są wyłącznie pliki z rozszerzeniem .pdf.",
+            )
+
+        max_bytes = cfg.max_upload_bytes
+        content = await file.read(max_bytes + 1)
+        if len(content) > max_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Plik przekracza maksymalny dozwolony rozmiar ({cfg.max_upload_mb} MB).",
+            )
+
+        if not content:
+            raise HTTPException(
+                status_code=400,
+                detail="Przesłany plik PDF jest pusty.",
+            )
+
+        if not is_valid_pdf_magic(content):
+            raise HTTPException(
+                status_code=400,
+                detail="Plik nie jest poprawnym dokumentem PDF (brak sygnatury %PDF-).",
+            )
+
+        try:
+            doc_info = storage.index_pdf_bytes(
+                pdf_bytes=content,
+                filename=safe_filename,
+                is_sample=False,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        payload = UploadResponse(
+            document=doc_info,
+            message=(
+                f"Zaindeksowano dokument „{doc_info.filename}” "
+                f"({doc_info.page_count} str., {doc_info.chunk_count} fragmentów)."
+            ),
+        )
+        return JSONResponse(
+            status_code=201,
+            content=payload.model_dump(),
+            headers=rate_limiter.headers_for(rate_info),
+        )
+
+    @app.post("/api/documents/load-samples", response_model=LoadSamplesResponse)
+    async def load_samples() -> LoadSamplesResponse:
+        documents, loaded_count = storage.load_sample_documents()
+        return LoadSamplesResponse(documents=documents, loaded_count=loaded_count)
+
+    @app.delete("/api/documents/{doc_id}", response_model=DeleteDocumentResponse)
+    async def delete_document(doc_id: str) -> DeleteDocumentResponse:
+        deleted = storage.delete_document(doc_id)
+        if not deleted:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Nie znaleziono dokumentu o identyfikatorze '{doc_id}'.",
+            )
+        return DeleteDocumentResponse(deleted=True, id=doc_id)
+
+    @app.post("/api/ask", response_model=AskResponse)
+    async def ask_question(
+        request: Request,
+        payload: AskRequest,
+        x_llm_provider: Optional[str] = Header(default=None, alias="X-LLM-Provider"),
+        x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    ):
+        client_ip = extract_client_ip(request)
+        allowed, rate_info, retry_after = rate_limiter.check_and_consume(client_ip)
+        if not allowed:
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "detail": (
+                        f"Przekroczono limit zapytań ({cfg.rate_limit_per_minute}/min "
+                        f"lub {cfg.rate_limit_per_day}/dzień). Spróbuj ponownie za {retry_after} s."
+                    ),
+                    "retry_after_seconds": retry_after,
+                    "rate_limit": rate_info.model_dump(),
+                },
+                headers=rate_limiter.headers_for(rate_info, retry_after=retry_after),
+            )
+
+        chunks = storage.get_chunks(payload.document_ids)
+        hits = rag_engine.search(
+            question=payload.question,
+            chunks=chunks,
+            document_ids=payload.document_ids,
+            top_k=payload.top_k,
+        )
+
+        try:
+            gen_result = await llm_client.generate_answer(
+                question=payload.question,
+                hits=hits,
+                override_provider=x_llm_provider,
+                override_api_key=x_api_key,
+            )
+        except LLMClientError as exc:
+            return JSONResponse(
+                status_code=exc.status_code,
+                content={"detail": exc.message},
+                headers=rate_limiter.headers_for(rate_info),
+            )
+
+        citations = [hit.to_citation() for hit in hits] if gen_result.found_in_documents else []
+        response_model = AskResponse(
+            answer=gen_result.answer,
+            citations=citations,
+            found_in_documents=gen_result.found_in_documents,
+            mode=gen_result.mode,
+            model_used=gen_result.model_used,
+            rate_limit=rate_info,
+        )
+        return JSONResponse(
+            status_code=200,
+            content=response_model.model_dump(),
+            headers=rate_limiter.headers_for(rate_info),
+        )
+
+    return app
+
+
+app = create_app()

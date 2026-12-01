@@ -1,0 +1,5 @@
+# Preserve LF line endings across platforms (Docker / Linux / Windows)
+* text=auto eol=lf
+
+# Treat PDF files strictly as binary so xref byte offsets are never modified
+*.pdf binary

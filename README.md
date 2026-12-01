@@ -1,0 +1,182 @@
+# Asystent AI do przeszukiwania dokumentacji i plików PDF (RAG)
+
+![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-REST%20API-009688?style=flat-square&logo=fastapi&logoColor=white)
+![RAG](https://img.shields.io/badge/RAG-BM25%20%2B%20TF--IDF-6366F1?style=flat-square)
+![Docker](https://img.shields.io/badge/Docker-Non--Root-2496ED?style=flat-square&logo=docker&logoColor=white)
+![License](https://img.shields.io/badge/Licencja-MIT-10B981?style=flat-square)
+
+Aplikacja webowa klasy **RAG (Retrieval-Augmented Generation)** zbudowana w **Pythonie (FastAPI)**, która umożliwia przesyłanie firmowych plików PDF (cenników, regulaminów, procedur, dokumentacji technicznej) i zadawanie pytań w języku naturalnym. System zwraca **odpowiedzi osadzone wyłącznie w źródłach**, wskazując **dokładną nazwę dokumentu, numer strony oraz cytowany fragment tekstu**, a wbudowany **rate limiter per-IP** chroni zasoby oraz budżet API.
+
+> **Chcesz uruchomić publiczne LiveDemo do CV bez wystawiania własnego komputera do internetu?**
+> Zobacz kompletny poradnik krok po kroku: **[docs/LIVE_DEMO_GUIDE.md](docs/LIVE_DEMO_GUIDE.md)** (darmowe wdrożenie na **Hugging Face Spaces** lub **Render.com** w izolowanym kontenerze Docker).
+
+---
+
+## Kluczowe funkcje
+
+- **Q&A dla plików PDF (przetwarzanie strona po stronie):** ekstrakcja tekstu z użyciem `pypdf` z zachowaniem dokładnych numerów stron (`1-indexed`) i podziałem na nakładające się fragmenty (chunking z overlapem).
+- **Dokładne cytowania źródeł i numerów stron:** każda odpowiedź zawiera listę źródeł (`[Dokument, str. X]`), współczynnik dopasowania oraz rozwijany cytat z oryginalnego dokumentu. Brak pasujących informacji skutkuje jawnym komunikatem (`found_in_documents: false`) zamiast halucynacji.
+- **Lekki, hybrydowy retriever BM25 + TF-IDF:** w pełni pythonowy silnik wyszukiwania z normalizacją polskich znaków diakrytycznych i obsługą odmian — bez ciężkich zależności typu PyTorch/FAISS, dzięki czemu aplikacja startuje w sekundy nawet na darmowych planach chmurowych.
+- **Rate Limiting per-IP (`HTTP 429` + nagłówki):** bezpieczny wątkowo mechanizm przesuwnego okna (limit minutowy i dzienny) obsługujący `X-Forwarded-For` za reverse proxy. Zwraca nagłówki `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` oraz `Retry-After` wraz z licznikiem odliczania w interfejsie.
+- **Tryb Demo + Gemini API + OpenAI API + BYOK:**
+  - **Tryb Demo (`LLM_PROVIDER=demo`):** działa natychmiast, bez klucza API i bez żadnych kosztów — generuje przejrzystą syntezę ekstrakcyjną na podstawie znalezionych fragmentów z cytowaniami.
+  - **Gemini API / OpenAI API:** generowanie odpowiedzi przez `httpx` (async) ze ścisłym promptem uziemiającym (grounded prompt).
+  - **BYOK (Bring Your Own Key):** opcjonalne podanie własnego klucza w sesji przeglądarki (`X-LLM-Provider`, `X-API-Key`) bez zapisywania po stronie serwera.
+- **Gotowe przykładowe dokumenty na start:** przy pierwszym uruchomieniu (`AUTO_LOAD_SAMPLES=true`) ładowane są dwa polskie dokumenty biznesowe z `sample_docs/`:
+  - `Cennik_Uslug_IT_2026.pdf` (3 strony — pakiety Starter/Business/Enterprise, SLA, rabat 15%, migracja do chmury, warunki płatności),
+  - `Regulamin_i_Procedury_Firmowe.pdf` (4 strony — praca zdalna, zgłaszanie incydentów bezpieczeństwa, fakturowanie, godziny wsparcia, onboarding).
+
+---
+
+## Architektura systemu
+
+```mermaid
+flowchart LR
+    U["Użytkownik / Przeglądarka"] -->|"POST /api/documents/upload"| V["Walidacja PDF (.pdf, %PDF-, rozmiar)"]
+    V --> P["Ekstrakcja strona po stronie (pypdf)"]
+    P --> C["Chunking z overlapem + numer strony"]
+    C --> S["Indeks dokumentów (pamięć + JSON)"]
+
+    U -->|"POST /api/ask"| RL["Rate Limiter per-IP (okno min/dzień)"]
+    RL -->|"Limit przekroczony"| E429["HTTP 429 + Retry-After"]
+    RL -->|"OK + X-RateLimit-*"| R["Hybrydowy Retriever (BM25 + TF-IDF)"]
+    S --> R
+    R -->|"Top-K fragmentów + strony"| G["Generator odpowiedzi (Tryb Demo / Gemini / OpenAI)"]
+    G -->|"Odpowiedź + cytowania [Dokument, str. X]"| U
+```
+
+---
+
+## Endpointy REST API
+
+| Metoda | Ścieżka | Opis | Kody statusu |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/` | Interfejs webowy aplikacji (`static/index.html`) | `200` |
+| `GET` | `/api/health` | Lekki healthcheck dla chmury (`status`, `mode`, `documents_count`, `version`) | `200` |
+| `GET` | `/api/status` | Aktywny tryb LLM, model, statystyki bazy dokumentów i stan limitu zapytań | `200` |
+| `GET` | `/api/documents` | Lista wszystkich zaindeksowanych dokumentów PDF wraz z liczbą stron i chunków | `200` |
+| `POST` | `/api/documents/upload` | Upload i indeksacja pliku PDF (`multipart/form-data`, pole `file`) | `201`, `400`, `413`, `429` |
+| `POST` | `/api/documents/load-samples` | Załadowanie przykładowych plików PDF z katalogu `sample_docs/` | `200` |
+| `DELETE` | `/api/documents/{doc_id}` | Usunięcie wybranego dokumentu z indeksu | `200`, `404` |
+| `POST` | `/api/ask` | Zadanie pytania (`question`, `document_ids`, `top_k`) i pobranie odpowiedzi z cytowaniami | `200`, `422`, `429`, `502` |
+
+### Przykładowe zapytanie `POST /api/ask`
+
+```json
+{
+  "question": "Ile kosztuje pakiet Enterprise i jaki ma czas reakcji SLA?",
+  "document_ids": null,
+  "top_k": 4
+}
+```
+
+Nagłówki zwracane przez `/api/ask`:
+- `X-RateLimit-Limit` — limit zapytań w oknie minutowym
+- `X-RateLimit-Remaining` — pozostała liczba zapytań w bieżącym oknie
+- `X-RateLimit-Reset` — liczba sekund do odnowienia limitu
+- `Retry-After` — zwracany przy `HTTP 429 Too Many Requests`
+
+---
+
+## Bezpieczeństwo i prywatność
+
+- **Brak otwartego serwera na Twoim komputerze:** wdrożenie publicznego LiveDemo odbywa się wyłącznie w izolowanym kontenerze w chmurze (Hugging Face Spaces / Render), dzięki czemu domowy komputer i sieć lokalna pozostają całkowicie odizolowane.
+- **Klucze BYOK bez zapisu na serwerze:** klucze przekazywane przez użytkownika w interfejsie (`X-LLM-Provider`, `X-API-Key`) są używane wyłącznie w pamięci dla pojedynczego żądania — nigdy nie trafiają na dysk ani do logów.
+- **Ochrona budżetu API (Rate Limiting):** niezależne limity minutowe i dzienne per-IP zapobiegają nadużyciom i niespodziewanym kosztom przy podłączeniu zewnętrznego API LLM.
+- **Wielowarstwowa walidacja uploadu PDF:** sprawdzane są rozszerzenie `.pdf`, nagłówek binarny (magic bytes `%PDF-`), limit rozmiaru (`MAX_UPLOAD_MB`) oraz poprawność parsowania tekstu.
+- **Ochrona przed XSS w interfejsie:** wszystkie dane z nazw plików, fragmentów PDF i odpowiedzi modelu są bezpiecznie escapowane (`textContent` / sanitizacja HTML) bez surowego wstrzykiwania `innerHTML`.
+- **Kontener bez uprawnień roota:** `Dockerfile` uruchamia proces aplikacji jako nieuprzywilejowany użytkownik `appuser` (UID `1000`).
+
+---
+
+## Struktura projektu
+
+```text
+rag-pdf-assistant/
+├── app/
+│   ├── config.py           # Konfiguracja ze zmiennych środowiskowych
+│   ├── models.py           # Kontrakt API (Pydantic v2)
+│   ├── pdf_processor.py    # Ekstrakcja PDF strona po stronie i chunking
+│   ├── rag_engine.py       # Hybrydowy retriever BM25 + TF-IDF (PL-friendly)
+│   ├── llm_client.py       # Tryb Demo + integracja Gemini / OpenAI (httpx)
+│   ├── rate_limiter.py     # Sliding-window rate limiter per-IP
+│   ├── storage.py          # Indeks w pamięci + persystencja JSON + sample docs
+│   └── main.py             # Aplikacja FastAPI i endpointy REST
+├── static/
+│   ├── index.html          # Interfejs webowy (PL)
+│   ├── styles.css          # Nowoczesny, responsywny styl UI
+│   └── app.js              # Logika frontendu (vanilla JS, XSS-safe)
+├── sample_docs/
+│   ├── Cennik_Uslug_IT_2026.pdf
+│   └── Regulamin_i_Procedury_Firmowe.pdf
+├── scripts/
+│   └── generate_sample_pdfs.py
+├── tests/                  # Testy jednostkowe i integracyjne (pytest + TestClient)
+├── docs/
+│   └── LIVE_DEMO_GUIDE.md  # Poradnik darmowego wdrożenia LiveDemo w chmurze
+├── Dockerfile              # Obraz produkcyjny (Python 3.11-slim, non-root)
+├── render.yaml             # Render Blueprint (wdrożenie 1-click z GitHuba)
+├── .env.example            # Szablon zmiennych środowiskowych
+└── requirements.txt
+```
+
+---
+
+## Uruchomienie lokalne (wyłącznie na `127.0.0.1`)
+
+> Aplikację lokalną należy uruchamiać z wiązaniem wyłącznie do pętli zwrotnej `127.0.0.1`, dzięki czemu nie jest dostępna z zewnątrz ani z sieci lokalnej.
+
+```bash
+# 1. Utwórz i aktywuj środowisko wirtualne
+python -m venv .venv
+# Windows (PowerShell):
+.venv\Scripts\Activate.ps1
+# Linux / macOS:
+# source .venv/bin/activate
+
+# 2. Zainstaluj zależności
+pip install -r requirements.txt
+
+# 3. (Opcjonalnie) Skopiuj konfigurację środowiskową
+cp .env.example .env
+
+# 4. Uruchom aplikację ręcznie wyłącznie lokalnie (127.0.0.1)
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Po ręcznym uruchomieniu aplikacja jest dostępna wyłącznie na Twoim komputerze pod adresem `http://127.0.0.1:8000` (dokumentacja Swagger UI: `http://127.0.0.1:8000/docs`).
+
+### Uruchomienie testów automatycznych (in-process, bez otwierania portów)
+
+```bash
+pytest -v
+```
+
+---
+
+## Zmienne środowiskowe
+
+Pełny szablon znajduje się w pliku [`.env.example`](.env.example).
+
+| Zmienna | Domyślna wartość | Opis |
+| :--- | :--- | :--- |
+| `LLM_PROVIDER` | `demo` | Dostawca odpowiedzi: `demo`, `gemini` lub `openai` |
+| `GEMINI_API_KEY` | *(puste)* | Klucz Google Gemini API (opcjonalny) |
+| `OPENAI_API_KEY` | *(puste)* | Klucz OpenAI API (opcjonalny) |
+| `GEMINI_MODEL` | `gemini-2.0-flash` | Model Gemini używany przy `LLM_PROVIDER=gemini` |
+| `OPENAI_MODEL` | `gpt-4o-mini` | Model OpenAI używany przy `LLM_PROVIDER=openai` |
+| `RATE_LIMIT_PER_MINUTE` | `10` | Limit zapytań na minutę dla jednego adresu IP |
+| `RATE_LIMIT_PER_DAY` | `100` | Limit zapytań na dobę dla jednego adresu IP |
+| `MAX_UPLOAD_MB` | `10` | Maksymalny rozmiar pojedynczego pliku PDF (MB) |
+| `DATA_DIR` | `data` | Katalog zapisu roboczego indeksu JSON |
+| `AUTO_LOAD_SAMPLES` | `true` | Automatyczne załadowanie plików z `sample_docs/` przy pustej bazie |
+
+---
+
+## Publiczne LiveDemo w chmurze (0 zł)
+
+Gotowy plik `Dockerfile` (port `7860`, zmienna `${PORT:-7860}`) oraz `render.yaml` pozwalają wdrożyć publiczne, bezpieczne LiveDemo HTTPS w kilka minut bez podawania karty kredytowej i bez uruchamiania serwera na własnym komputerze.
+
+Szczegółowa instrukcja wdrożenia na **Hugging Face Spaces (Docker)** oraz **Render.com**:
+👉 **[docs/LIVE_DEMO_GUIDE.md](docs/LIVE_DEMO_GUIDE.md)**

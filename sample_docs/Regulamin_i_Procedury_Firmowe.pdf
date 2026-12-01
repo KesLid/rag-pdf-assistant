@@ -1,0 +1,289 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 3 0 R >>
+endobj
+2 0 obj
+<< /Title (Regulamin i Procedury Firmowe 2026) /Author (NovaCloud Solutions Sp. z o.o.) /Producer (RAG PDF Assistant Pure-Python Generator) >>
+endobj
+3 0 obj
+<< /Type /Pages /Kids [ 9 0 R 11 0 R 13 0 R 15 0 R ] /Count 4 >>
+endobj
+4 0 obj
+<< /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [ 140 /Sacute 143 /Zacute 156 /sacute 159 /zacute 163 /Lslash 165 /Aogonek 175 /Zdotaccent 179 /lslash 185 /aogonek 191 /zdotaccent 198 /Cacute 202 /Eogonek 209 /Nacute 230 /cacute 234 /eogonek 241 /nacute ] >>
+endobj
+5 0 obj
+<< /Length 664 >>
+stream
+/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+/CMapName /Adobe-Identity-UCS def
+/CMapType 2 def
+1 begincodespacerange
+<00> <FF>
+endcodespacerange
+1 beginbfrange
+<20> <7E> <0020>
+endbfrange
+25 beginbfchar
+<80> <20AC>
+<84> <201E>
+<8C> <015A>
+<8F> <0179>
+<94> <201D>
+<95> <2022>
+<96> <2013>
+<97> <2014>
+<9C> <015B>
+<9F> <017A>
+<A3> <0141>
+<A5> <0104>
+<A7> <00A7>
+<AF> <017B>
+<B3> <0142>
+<B9> <0105>
+<BF> <017C>
+<C6> <0106>
+<CA> <0118>
+<D1> <0143>
+<D3> <00D3>
+<E6> <0107>
+<EA> <0119>
+<F1> <0144>
+<F3> <00F3>
+endbfchar
+endcmap
+CMapName currentdict /CMap defineresource pop
+end
+end
+endstream
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding 4 0 R /ToUnicode 5 0 R >>
+endobj
+7 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding 4 0 R /ToUnicode 5 0 R >>
+endobj
+8 0 obj
+<< /Length 2327 >>
+stream
+0.18 0.27 0.52 RG 1.2 w 50 808 m 545 808 l S
+0.82 0.85 0.90 RG 0.6 w 50 54 m 545 54 l S
+BT
+0.35 0.40 0.48 rg
+/F1 8.5 Tf
+1 0 0 1 50 816 Tm (NovaCloud Solutions | Regulamin i Procedury Firmowe 2026) Tj
+ET
+BT
+0.10 0.12 0.18 rg
+/F2 15.5 Tf
+1 0 0 1 50.0 782.0 Tm (Regulamin i Procedury Firmowe 2026) Tj
+/F1 10.0 Tf
+1 0 0 1 50.0 756.0 Tm (NovaCloud Solutions Sp. z o.o. | Polityka pracy zdalnej, bezpiecze\361stwa, rozlicze\361 i) Tj
+1 0 0 1 50.0 742.0 Tm (wsparcia) Tj
+/F2 12.0 Tf
+1 0 0 1 50.0 706.0 Tm (1. Zasady pracy zdalnej i hybrydowej) Tj
+/F1 10.0 Tf
+1 0 0 1 50.0 684.0 Tm (W firmie obowi\271zuje hybrydowy model organizacji pracy, \263\271cz\271cy elastyczno\234\346 pracy z) Tj
+1 0 0 1 50.0 669.5 Tm (domu z bezpo\234redni\271 wsp\363\263prac\271 zespo\263ow\271 w biurze:) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 648.5 Tm (\225 Limit pracy zdalnej: Pracownicy mog\271 wykonywa\346 prac\352 zdaln\271 do 3 dni w) Tj
+1 0 0 1 60.0 634.0 Tm (  tygodniu \(domy\234lnie wtorek, \234roda i czwartek lub inne dni uzgodnione z) Tj
+1 0 0 1 60.0 619.5 Tm (  bezpo\234rednim prze\263o\277onym\). Minimum 2 dni w tygodniu realizowane s\271) Tj
+1 0 0 1 60.0 605.0 Tm (  stacjonarnie w siedzibie firmy.) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 586.0 Tm (\225 Okazjonalna praca zdalna: Niezale\277nie od modelu hybrydowego ka\277demu) Tj
+1 0 0 1 60.0 571.5 Tm (  pracownikowi przys\263uguje do 24 dni okazjonalnej pracy zdalnej w roku) Tj
+1 0 0 1 60.0 557.0 Tm (  kalendarzowym \(zgodnie z Kodeksem pracy\).) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 538.0 Tm (\225 Godziny pracy i core hours: Obowi\271zuje elastyczny czas rozpocz\352cia pracy) Tj
+1 0 0 1 60.0 523.5 Tm (  mi\352dzy 7:30 a 10:00. Godziny rdzeniowe \(core hours\), w kt\363rych zesp\363\263) Tj
+1 0 0 1 60.0 509.0 Tm (  pozostaje dost\352pny na komunikatorze firmowym, to 10:00 \226 15:00.) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 490.0 Tm (\225 Wymagania techniczne pracy zdalnej: Stabilne \263\271cze internetowe o) Tj
+1 0 0 1 60.0 475.5 Tm (  przepustowo\234ci min. 50 Mb/s, obowi\271zkowe korzystanie z firmowego tunelu VPN,) Tj
+1 0 0 1 60.0 461.0 Tm (  szyfrowany dysk laptopa \(BitLocker / FileVault\) oraz automatyczna blokada) Tj
+1 0 0 1 60.0 446.5 Tm (  ekranu po 5 minutach bezczynno\234ci.) Tj
+ET
+BT
+0.40 0.45 0.52 rg
+/F1 8.5 Tf
+1 0 0 1 50 38 Tm (Strona 1 z 4 | Dokument demonstracyjny RAG PDF Assistant) Tj
+ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 3 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 6 0 R /F2 7 0 R >> >> /Contents 8 0 R >>
+endobj
+10 0 obj
+<< /Length 2427 >>
+stream
+0.18 0.27 0.52 RG 1.2 w 50 808 m 545 808 l S
+0.82 0.85 0.90 RG 0.6 w 50 54 m 545 54 l S
+BT
+0.35 0.40 0.48 rg
+/F1 8.5 Tf
+1 0 0 1 50 816 Tm (NovaCloud Solutions | Regulamin i Procedury Firmowe 2026) Tj
+ET
+BT
+0.10 0.12 0.18 rg
+/F2 12.0 Tf
+1 0 0 1 50.0 772.0 Tm (2. Bezpiecze\361stwo informacji i zg\263aszanie incydent\363w) Tj
+/F1 10.0 Tf
+1 0 0 1 50.0 750.0 Tm (Ochrona danych firmowych oraz danych klient\363w stanowi najwy\277szy priorytet) Tj
+1 0 0 1 50.0 735.5 Tm (operacyjny. Wszyscy pracownicy i wsp\363\263pracownicy zobowi\271zani s\271 do przestrzegania) Tj
+1 0 0 1 50.0 721.0 Tm (poni\277szych regu\263:) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 700.0 Tm (\225 Zg\263aszanie incydent\363w bezpiecze\361stwa: Ka\277dy podejrzewany incydent) Tj
+1 0 0 1 60.0 685.5 Tm (  bezpiecze\361stwa \(np. pr\363ba phishingu, zgubienie lub kradzie\277 laptopa albo) Tj
+1 0 0 1 60.0 671.0 Tm (  telefonu s\263u\277bowego, nieautoryzowane logowanie, podejrzenie wycieku danych lub) Tj
+1 0 0 1 60.0 656.5 Tm (  infekcji z\263o\234liwym oprogramowaniem\) nale\277y zg\263osi\346 do zespo\263u Security/SOC) Tj
+1 0 0 1 60.0 642.0 Tm (  niezw\263ocznie, nie p\363\237niej ni\277 w ci\271gu 2 godzin od momentu jego wykrycia.) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 623.0 Tm (\225 Kana\263y zg\263aszania incydent\363w: e-mail alarmowy security@novacloud.example,) Tj
+1 0 0 1 60.0 608.5 Tm (  ca\263odobowy numer SOC 24/7 \(+48 22 000 01 12\) lub dedykowany formularz) Tj
+1 0 0 1 60.0 594.0 Tm (  incydent\363w w intranecie.) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 575.0 Tm (\225 Uwierzytelnianie i has\263a: Na wszystkich kontach firmowych i chmurowych) Tj
+1 0 0 1 60.0 560.5 Tm (  wymagane jest uwierzytelnianie wielosk\263adnikowe \(MFA\) oraz korzystanie z) Tj
+1 0 0 1 60.0 546.0 Tm (  firmowego mened\277era hase\263. Obowi\271zuje bezwzgl\352dny zakaz zapisywania kluczy) Tj
+1 0 0 1 60.0 531.5 Tm (  API, token\363w i hase\263 w repozytoriach kodu.) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 512.5 Tm (\225 Klasyfikacja danych i RODO: Dane klasyfikuje si\352 jako Publiczne, Wewn\352trzne,) Tj
+1 0 0 1 60.0 498.0 Tm (  Poufne lub \214ci\234le Tajne. W przypadku naruszenia ochrony danych osobowych) Tj
+1 0 0 1 60.0 483.5 Tm (  Inspektor Ochrony Danych \(IOD\) dokonuje zg\263oszenia do Prezesa UODO w) Tj
+1 0 0 1 60.0 469.0 Tm (  maksymalnym terminie 72 godzin.) Tj
+ET
+BT
+0.40 0.45 0.52 rg
+/F1 8.5 Tf
+1 0 0 1 50 38 Tm (Strona 2 z 4 | Dokument demonstracyjny RAG PDF Assistant) Tj
+ET
+endstream
+endobj
+11 0 obj
+<< /Type /Page /Parent 3 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 6 0 R /F2 7 0 R >> >> /Contents 10 0 R >>
+endobj
+12 0 obj
+<< /Length 2203 >>
+stream
+0.18 0.27 0.52 RG 1.2 w 50 808 m 545 808 l S
+0.82 0.85 0.90 RG 0.6 w 50 54 m 545 54 l S
+BT
+0.35 0.40 0.48 rg
+/F1 8.5 Tf
+1 0 0 1 50 816 Tm (NovaCloud Solutions | Regulamin i Procedury Firmowe 2026) Tj
+ET
+BT
+0.10 0.12 0.18 rg
+/F2 12.0 Tf
+1 0 0 1 50.0 772.0 Tm (3. Fakturowanie, wydatki s\263u\277bowe i zwrot koszt\363w) Tj
+/F1 10.0 Tf
+1 0 0 1 50.0 750.0 Tm (Przejrzysty obieg dokument\363w ksi\352gowych zapewnia terminowe rozliczanie dostawc\363w) Tj
+1 0 0 1 50.0 735.5 Tm (oraz szybki zwrot wydatk\363w poniesionych przez pracownik\363w:) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 714.5 Tm (\225 Faktury kosztowe i zakupowe: Wszystkie faktury od dostawc\363w zewn\352trznych musz\271) Tj
+1 0 0 1 60.0 700.0 Tm (  zosta\346 przekazane do dzia\263u ksi\352gowo\234ci \(faktury@novacloud.example\) w ci\271gu 5) Tj
+1 0 0 1 60.0 685.5 Tm (  dni roboczych od daty otrzymania, wraz z opisem merytorycznym, numerem) Tj
+1 0 0 1 60.0 671.0 Tm (  projektu i akceptacj\271 kierownika.) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 652.0 Tm (\225 Zwrot wydatk\363w pracowniczych \(reimbursement\): Wnioski o zwrot wydatk\363w) Tj
+1 0 0 1 60.0 637.5 Tm (  s\263u\277bowych \(bilety kolejowe/lotnicze, hotele, paliwo, drobne zakupy biurowe do) Tj
+1 0 0 1 60.0 623.0 Tm (  500 PLN\) nale\277y z\263o\277y\346 w systemie HR do 10. dnia kolejnego miesi\271ca wraz ze) Tj
+1 0 0 1 60.0 608.5 Tm (  skanami faktur imiennych lub paragon\363w.) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 589.5 Tm (\225 Termin wyp\263aty zwrotu: Zatwierdzony zwrot koszt\363w pracowniczych jest) Tj
+1 0 0 1 60.0 575.0 Tm (  przelewany na rachunek bankowy pracownika w ci\271gu 7 dni roboczych od) Tj
+1 0 0 1 60.0 560.5 Tm (  akceptacji przez dzia\263 finansowy.) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 541.5 Tm (\225 Limity podr\363\277y s\263u\277bowych i delegacji: Nocleg w Polsce do 450 PLN brutto za) Tj
+1 0 0 1 60.0 527.0 Tm (  dob\352, nocleg zagraniczny do 180 EUR za dob\352. Zakupy sprz\352tu IT powy\277ej 1 000) Tj
+1 0 0 1 60.0 512.5 Tm (  PLN netto wymagaj\271 wcze\234niejszej pisemnej zgody dzia\263u IT oraz dyrektora) Tj
+1 0 0 1 60.0 498.0 Tm (  operacyjnego.) Tj
+ET
+BT
+0.40 0.45 0.52 rg
+/F1 8.5 Tf
+1 0 0 1 50 38 Tm (Strona 3 z 4 | Dokument demonstracyjny RAG PDF Assistant) Tj
+ET
+endstream
+endobj
+13 0 obj
+<< /Type /Page /Parent 3 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 6 0 R /F2 7 0 R >> >> /Contents 12 0 R >>
+endobj
+14 0 obj
+<< /Length 2544 >>
+stream
+0.18 0.27 0.52 RG 1.2 w 50 808 m 545 808 l S
+0.82 0.85 0.90 RG 0.6 w 50 54 m 545 54 l S
+BT
+0.35 0.40 0.48 rg
+/F1 8.5 Tf
+1 0 0 1 50 816 Tm (NovaCloud Solutions | Regulamin i Procedury Firmowe 2026) Tj
+ET
+BT
+0.10 0.12 0.18 rg
+/F2 12.0 Tf
+1 0 0 1 50.0 772.0 Tm (4. Wsparcie techniczne, gwarancja i onboarding) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 750.0 Tm (\225 Godziny dzia\263ania wsparcia technicznego \(Service Desk / Helpdesk\): Standardowe) Tj
+1 0 0 1 60.0 735.5 Tm (  wsparcie techniczne dzia\263a od poniedzia\263ku do pi\271tku w godzinach 8:00 \226 18:00) Tj
+1 0 0 1 60.0 721.0 Tm (  czasu polskiego \(CET/CEST\), z wy\263\271czeniem dni ustawowo wolnych od pracy.) Tj
+1 0 0 1 60.0 706.5 Tm (  Zg\263oszenia przyjmowane s\271 przez portal zg\263oszeniowy oraz adres) Tj
+1 0 0 1 60.0 692.0 Tm (  support@novacloud.example.) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 673.0 Tm (\225 Dy\277ur awaryjny 24/7: Dla klient\363w posiadaj\271cych aktywny pakiet Business lub) Tj
+1 0 0 1 60.0 658.5 Tm (  Enterprise dost\352pna jest ca\263odobowa linia awaryjna 24/7 przeznaczona wy\263\271cznie) Tj
+1 0 0 1 60.0 644.0 Tm (  dla krytycznych awarii produkcyjnych \(priorytet P1\).) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 625.0 Tm (\225 Gwarancja na wdro\277enia i oprogramowanie: Wszystkie wdro\277enia chmurowe oraz) Tj
+1 0 0 1 60.0 610.5 Tm (  dedykowane modu\263y oprogramowania obj\352te s\271 12-miesi\352czn\271 gwarancj\271 jako\234ci) Tj
+1 0 0 1 60.0 596.0 Tm (  liczon\271 od daty podpisania protoko\263u odbioru. Wady krytyczne w okresie) Tj
+1 0 0 1 60.0 581.5 Tm (  gwarancji usuwane s\271 w terminie do 48 godzin roboczych.) Tj
+/F2 12.0 Tf
+1 0 0 1 50.0 554.0 Tm (5. Procedura wdro\277enia nowego pracownika \(Onboarding\)) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 532.0 Tm (\225 Dzie\361 1: Odbi\363r skonfigurowanego laptopa, aktywacja konta z MFA, obowi\271zkowe) Tj
+1 0 0 1 60.0 517.5 Tm (  szkolenie BHP oraz szkolenie z bezpiecze\361stwa informacji i RODO.) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 498.5 Tm (\225 Tydzie\361 1: Przypisanie opiekuna wdro\277eniowego \(Buddy\), dost\352p do repozytori\363w) Tj
+1 0 0 1 60.0 484.0 Tm (  i dokumentacji projektowej, pierwsze spotkanie z zespo\263em technicznym.) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 465.0 Tm (\225 Dzie\361 30: Spotkanie podsumowuj\271ce onboarding z bezpo\234rednim mened\277erem, ocena) Tj
+1 0 0 1 60.0 450.5 Tm (  post\352p\363w oraz ustalenie cel\363w rozwojowych na dalsz\271 cz\352\234\346 okresu pr\363bnego.) Tj
+ET
+BT
+0.40 0.45 0.52 rg
+/F1 8.5 Tf
+1 0 0 1 50 38 Tm (Strona 4 z 4 | Dokument demonstracyjny RAG PDF Assistant) Tj
+ET
+endstream
+endobj
+15 0 obj
+<< /Type /Page /Parent 3 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 6 0 R /F2 7 0 R >> >> /Contents 14 0 R >>
+endobj
+xref
+0 16
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000222 00000 n 
+0000000302 00000 n 
+0000000591 00000 n 
+0000001305 00000 n 
+0000001408 00000 n 
+0000001516 00000 n 
+0000003894 00000 n 
+0000004030 00000 n 
+0000006509 00000 n 
+0000006647 00000 n 
+0000008902 00000 n 
+0000009040 00000 n 
+0000011636 00000 n 
+trailer
+<< /Size 16 /Root 1 0 R /Info 2 0 R >>
+startxref
+11774
+%%EOF

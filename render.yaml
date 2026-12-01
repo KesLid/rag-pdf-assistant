@@ -1,0 +1,32 @@
+# Render Blueprint — wdrożenie 1-click darmowego LiveDemo z repozytorium GitHub
+# Dokumentacja: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: rag-pdf-assistant
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: LLM_PROVIDER
+        value: demo
+      - key: GEMINI_MODEL
+        value: gemini-2.0-flash
+      - key: OPENAI_MODEL
+        value: gpt-4o-mini
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "10"
+      - key: RATE_LIMIT_PER_DAY
+        value: "100"
+      - key: MAX_UPLOAD_MB
+        value: "10"
+      - key: DATA_DIR
+        value: data
+      - key: AUTO_LOAD_SAMPLES
+        value: "true"
+      # Opcjonalne klucze API — ustawiane bezpiecznie w panelu Render (nigdy w repozytorium)
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
