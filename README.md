@@ -86,7 +86,7 @@ Nagłówki zwracane przez `/api/ask`:
 
 ## Bezpieczeństwo i prywatność
 
-- **Brak otwartego serwera na Twoim komputerze:** wdrożenie publicznego LiveDemo odbywa się wyłącznie w izolowanym kontenerze w chmurze (Hugging Face Spaces / Render), dzięki czemu domowy komputer i sieć lokalna pozostają całkowicie odizolowane.
+
 - **Klucze BYOK bez zapisu na serwerze:** klucze przekazywane przez użytkownika w interfejsie (`X-LLM-Provider`, `X-API-Key`) są używane wyłącznie w pamięci dla pojedynczego żądania — nigdy nie trafiają na dysk ani do logów.
 - **Ochrona budżetu API (Rate Limiting):** niezależne limity minutowe i dzienne per-IP zapobiegają nadużyciom i niespodziewanym kosztom przy podłączeniu zewnętrznego API LLM.
 - **Wielowarstwowa walidacja uploadu PDF:** sprawdzane są rozszerzenie `.pdf`, nagłówek binarny (magic bytes `%PDF-`), limit rozmiaru (`MAX_UPLOAD_MB`) oraz poprawność parsowania tekstu.
