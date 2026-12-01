@@ -39,7 +39,23 @@ Po odświeżeniu strony repozytorium na GitHubie zobaczysz kompletny kod, polski
 
 ## Krok 2: Wybierz darmowy hosting LiveDemo
 
-### Opcja A (Polecana — bez karty kredytowej): Hugging Face Spaces (Docker)
+### Opcja 1 (Najszybsza — 0 cold startu): GitHub Pages (`gh-pages`)
+
+Projekt zawiera lekki adapter przeglądarkowy (`static/demo_adapter.js`), dzięki czemu ten sam interfejs działa natychmiast jako publiczne, interaktywne LiveDemo HTTPS na gałęzi `gh-pages` pod adresem:
+
+- **`https://keslid.github.io/rag-pdf-assistant/`** *(lub `https://<TWOJ-LOGIN>.github.io/rag-pdf-assistant/`)*
+
+**Jak działa publikacja na GitHub Pages (`gh-pages`):**
+1. Gałąź `gh-pages` zawiera gotowy statyczny build plików z katalogu `static/` (`index.html` ze ścieżkami `./`, `styles.css`, `app.js`, `demo_adapter.js` oraz `.nojekyll`), nie zmieniając katalogu `static/` używanego przez FastAPI na gałęzi `main`.
+2. W ustawieniach repozytorium **Settings → Pages** źródło jest ustawione na **Deploy from a branch → `gh-pages` / `/ (root)`**.
+3. Po ok. 30 sekundach aplikacja działa pod publicznym adresem HTTPS **bez wybudzania kontenera (0 cold startu)** — z pełnym wyszukiwaniem BM25/TF-IDF po obu przykładowych dokumentach, cytowaniami stron (`Strona X`), obsługą uploadu PDF w przeglądarce oraz działającym limitem `429 Too Many Requests`.
+
+> **Kiedy wybrać Opcję A (Hugging Face Spaces) lub Opcję B (Render)?**
+> Gdy oprócz natychmiastowego LiveDemo na GitHub Pages chcesz udostępnić również **pełny serwerowy backend FastAPI + `pypdf`** z obsługą serwerowych kluczy **Gemini API / OpenAI API** i publicznymi endpointami `/api/docs`.
+
+---
+
+### Opcja A (Pełny backend Docker — bez karty kredytowej): Hugging Face Spaces (Docker)
 
 Hugging Face Spaces oferuje darmowe kontenery Docker (`CPU basic`, 2 vCPU, 16 GB RAM) bez wymagania karty płatniczej. Nasz `Dockerfile` jest od razu skonfigurowany pod wymagany przez HF Spaces port `7860` oraz użytkownika `UID 1000`.
 

@@ -49,10 +49,11 @@ def test_extract_pages_preserves_exact_1_indexed_page_numbers() -> None:
     reg_total, reg_pages = extract_pages(REGULAMIN_PDF.read_bytes())
     assert reg_total == 4
     assert [pnum for pnum, _ in reg_pages] == [1, 2, 3, 4]
-    assert "3 dni w tygodniu" in reg_pages[0][1]
-    assert "2 godzin" in reg_pages[1][1]
-    assert "zwrot" in reg_pages[2][1].lower()
-    assert "8:00" in reg_pages[3][1] and "18:00" in reg_pages[3][1]
+    reg_flat = [" ".join(text.split()) for _, text in reg_pages]
+    assert "3 dni w tygodniu" in reg_flat[0]
+    assert "2 godzin" in reg_flat[1]
+    assert "zwrot" in reg_flat[2].lower()
+    assert "8:00" in reg_flat[3] and "18:00" in reg_flat[3]
 
 
 def test_extract_pages_rejects_invalid_and_empty_inputs() -> None:

@@ -35,6 +35,7 @@ env/
 # Runtime data & uploaded PDFs
 data/*.json
 data/uploads/
+_site/
 *.log
 
 # Sample PDFs MUST be tracked in git for out-of-the-box LiveDemo

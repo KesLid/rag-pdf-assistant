@@ -4,12 +4,17 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-REST%20API-009688?style=flat-square&logo=fastapi&logoColor=white)
 ![RAG](https://img.shields.io/badge/RAG-BM25%20%2B%20TF--IDF-6366F1?style=flat-square)
 ![Docker](https://img.shields.io/badge/Docker-Non--Root-2496ED?style=flat-square&logo=docker&logoColor=white)
+![LiveDemo](https://img.shields.io/badge/LiveDemo-GitHub%20Pages-0EA5E9?style=flat-square&logo=githubpages&logoColor=white)
 ![License](https://img.shields.io/badge/Licencja-MIT-10B981?style=flat-square)
 
 Aplikacja webowa klasy **RAG (Retrieval-Augmented Generation)** zbudowana w **Pythonie (FastAPI)**, która umożliwia przesyłanie firmowych plików PDF (cenników, regulaminów, procedur, dokumentacji technicznej) i zadawanie pytań w języku naturalnym. System zwraca **odpowiedzi osadzone wyłącznie w źródłach**, wskazując **dokładną nazwę dokumentu, numer strony oraz cytowany fragment tekstu**, a wbudowany **rate limiter per-IP** chroni zasoby oraz budżet API.
 
-> **Chcesz uruchomić publiczne LiveDemo do CV bez wystawiania własnego komputera do internetu?**
-> Zobacz kompletny poradnik krok po kroku: **[docs/LIVE_DEMO_GUIDE.md](docs/LIVE_DEMO_GUIDE.md)** (darmowe wdrożenie na **Hugging Face Spaces** lub **Render.com** w izolowanym kontenerze Docker).
+> **Interaktywne LiveDemo (GitHub Pages — 0 zł, bez cold startu, bez serwera na własnym PC):**
+> **[https://keslid.github.io/rag-pdf-assistant/](https://keslid.github.io/rag-pdf-assistant/)**
+>
+> Interfejs automatycznie wykrywa środowisko: na GitHub Pages działa w trybie przeglądarkowym z pełnym wyszukiwaniem BM25/TF-IDF, cytowaniami stron i symulacją Rate Limitu (`429`), a przy wdrożeniu kontenera Docker (Hugging Face Spaces / Render) łączy się bezpośrednio z produkcyjnym backendem **FastAPI** (z obsługą Gemini API / OpenAI API).
+>
+> Zobacz pełny poradnik wdrożenia w chmurze: **[docs/LIVE_DEMO_GUIDE.md](docs/LIVE_DEMO_GUIDE.md)**.
 
 ---
 
@@ -106,6 +111,7 @@ rag-pdf-assistant/
 ├── static/
 │   ├── index.html          # Interfejs webowy (PL)
 │   ├── styles.css          # Nowoczesny, responsywny styl UI
+│   ├── demo_adapter.js     # Adapter przeglądarkowy dla GitHub Pages LiveDemo
 │   └── app.js              # Logika frontendu (vanilla JS, XSS-safe)
 ├── sample_docs/
 │   ├── Cennik_Uslug_IT_2026.pdf
@@ -176,7 +182,13 @@ Pełny szablon znajduje się w pliku [`.env.example`](.env.example).
 
 ## Publiczne LiveDemo w chmurze (0 zł)
 
-Gotowy plik `Dockerfile` (port `7860`, zmienna `${PORT:-7860}`) oraz `render.yaml` pozwalają wdrożyć publiczne, bezpieczne LiveDemo HTTPS w kilka minut bez podawania karty kredytowej i bez uruchamiania serwera na własnym komputerze.
+Projekt wspiera **dwa bezkosztowe, w 100% odizolowane od Twojego komputera warianty LiveDemo**:
 
-Szczegółowa instrukcja wdrożenia na **Hugging Face Spaces (Docker)** oraz **Render.com**:
+1. **Natychmiastowe LiveDemo na GitHub Pages (0 cold startu):**
+   - **[https://keslid.github.io/rag-pdf-assistant/](https://keslid.github.io/rag-pdf-assistant/)**
+   - Publikowane bezpośrednio z gałęzi `gh-pages` (statyczny build katalogu `static/` z adapterem `demo_adapter.js`).
+2. **Pełny backend FastAPI w kontenerze Docker (Hugging Face Spaces / Render.com):**
+   - Gotowy `Dockerfile` (port `7860`, `${PORT:-7860}`, non-root `appuser`) oraz `render.yaml` umożliwiają uruchomienie pełnego backendu Python + `pypdf` + opcjonalne Gemini/OpenAI API.
+
+Szczegółowa instrukcja wdrożenia wszystkich opcji:
 👉 **[docs/LIVE_DEMO_GUIDE.md](docs/LIVE_DEMO_GUIDE.md)**

@@ -36,6 +36,7 @@
     lockoutTotalSec: 0,
     lockoutDetail: '',
     countdownIntervalId: null,
+    backendMode: 'unknown', // 'unknown' | 'server' | 'browser_demo'
   };
 
   /** Cached DOM elements */
@@ -351,6 +352,88 @@
       }
     }
     return headers;
+  }
+
+  function hasDemoAdapter() {
+    return Boolean(window.RagDemoAdapter && typeof window.RagDemoAdapter.handle === 'function');
+  }
+
+  /**
+   * Unified API client:
+   * - Always prefers the real FastAPI backend when available (state.backendMode === 'server').
+   * - Automatically falls back to window.RagDemoAdapter on static hosts (e.g. GitHub Pages)
+   *   when /api/status returns 404/405/non-JSON or fails to connect.
+   */
+  async function apiFetch(path, options) {
+    const opts = options || {};
+    const method = String(opts.method || 'GET').toUpperCase();
+    const body = opts.body !== undefined ? opts.body : null;
+    const headers = opts.headers || {};
+
+    if (state.backendMode === 'browser_demo' && hasDemoAdapter()) {
+      return window.RagDemoAdapter.handle(method, path, body, headers);
+    }
+
+    try {
+      const response = await fetch(path, opts);
+      if (
+        state.backendMode === 'unknown' &&
+        hasDemoAdapter() &&
+        (response.status === 404 || response.status === 405)
+      ) {
+        state.backendMode = 'browser_demo';
+        return window.RagDemoAdapter.handle(method, path, body, headers);
+      }
+      return response;
+    } catch (err) {
+      if (state.backendMode !== 'server' && hasDemoAdapter()) {
+        state.backendMode = 'browser_demo';
+        return window.RagDemoAdapter.handle(method, path, body, headers);
+      }
+      throw err;
+    }
+  }
+
+  function applyStatusPayload(data) {
+    if (!data || typeof data !== 'object') return;
+    if (data.mode) state.serverMode = data.mode;
+    if (data.model) state.serverModel = data.model;
+    state.totalPages = Number(data.total_pages) || 0;
+    state.totalChunks = Number(data.total_chunks) || 0;
+
+    renderModeAndStatus();
+    applyRateLimitData(data.rate_limit);
+  }
+
+  async function detectBackendAndLoadStatus() {
+    if (state.backendMode === 'browser_demo' && hasDemoAdapter()) {
+      const demoRes = await window.RagDemoAdapter.handle('GET', '/api/status', null, {});
+      applyStatusPayload(await parseJsonSafe(demoRes));
+      return;
+    }
+
+    try {
+      const response = await fetch('/api/status', {
+        headers: { Accept: 'application/json' },
+      });
+      const contentType = (response.headers && response.headers.get('content-type')) || '';
+      if (response.ok && contentType.toLowerCase().indexOf('application/json') !== -1) {
+        const data = await parseJsonSafe(response);
+        if (data && typeof data.mode === 'string' && data.rate_limit) {
+          state.backendMode = 'server';
+          applyStatusPayload(data);
+          return;
+        }
+      }
+    } catch (_err) {
+      // Static host or offline — fall through to browser demo adapter below
+    }
+
+    if (hasDemoAdapter()) {
+      state.backendMode = 'browser_demo';
+      const demoRes = await window.RagDemoAdapter.handle('GET', '/api/status', null, {});
+      applyStatusPayload(await parseJsonSafe(demoRes));
+    }
   }
 
   /* ==========================================================================
@@ -705,20 +788,12 @@
 
   async function fetchStatus() {
     try {
-      const response = await fetch('/api/status', {
+      const response = await apiFetch('/api/status', {
         headers: { Accept: 'application/json' },
       });
       if (!response.ok) return;
       const data = await parseJsonSafe(response);
-      if (!data) return;
-
-      if (data.mode) state.serverMode = data.mode;
-      if (data.model) state.serverModel = data.model;
-      state.totalPages = Number(data.total_pages) || 0;
-      state.totalChunks = Number(data.total_chunks) || 0;
-
-      renderModeAndStatus();
-      applyRateLimitData(data.rate_limit);
+      applyStatusPayload(data);
     } catch (_err) {
       // Quiet fallback; user will get explicit feedback if an action fails
     }
@@ -726,7 +801,7 @@
 
   async function fetchDocuments(autoSelectNewIds) {
     try {
-      const response = await fetch('/api/documents', {
+      const response = await apiFetch('/api/documents', {
         headers: { Accept: 'application/json' },
       });
       if (!response.ok) {
@@ -790,7 +865,7 @@
       const formData = new FormData();
       formData.append('file', file, file.name);
 
-      const response = await fetch('/api/documents/upload', {
+      const response = await apiFetch('/api/documents/upload', {
         method: 'POST',
         body: formData,
       });
@@ -861,7 +936,7 @@
     els.loadSamplesBtn.disabled = true;
 
     try {
-      const response = await fetch('/api/documents/load-samples', {
+      const response = await apiFetch('/api/documents/load-samples', {
         method: 'POST',
         headers: { Accept: 'application/json' },
       });
@@ -895,7 +970,7 @@
     if (triggerBtn) triggerBtn.disabled = true;
 
     try {
-      const response = await fetch('/api/documents/' + encodeURIComponent(doc.id), {
+      const response = await apiFetch('/api/documents/' + encodeURIComponent(doc.id), {
         method: 'DELETE',
         headers: { Accept: 'application/json' },
       });
@@ -1272,7 +1347,7 @@
         top_k: state.topK,
       };
 
-      const response = await fetch('/api/ask', {
+      const response = await apiFetch('/api/ask', {
         method: 'POST',
         headers: headers,
         body: JSON.stringify(payload),
@@ -1553,7 +1628,8 @@
     syncSettingsUI();
     autoResizeTextarea();
     updateConversationVisibility();
-    await Promise.all([fetchStatus(), fetchDocuments(true)]);
+    await detectBackendAndLoadStatus();
+    await fetchDocuments(true);
   }
 
   if (document.readyState === 'loading') {
