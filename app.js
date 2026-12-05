@@ -37,6 +37,16 @@
     lockoutDetail: '',
     countdownIntervalId: null,
     backendMode: 'unknown', // 'unknown' | 'server' | 'browser_demo'
+    conversation: [],
+    theme: 'light',
+    inspector: {
+      isOpen: false,
+      documentId: null,
+      filename: '',
+      pageNumber: 1,
+      totalPages: 1,
+      highlightTerms: [],
+    },
   };
 
   /** Cached DOM elements */
@@ -50,6 +60,8 @@
     headerRateBadge: document.getElementById('header-rate-badge'),
     headerRateText: document.getElementById('header-rate-text'),
     headerRateFill: document.getElementById('header-rate-fill'),
+    exportMdBtn: document.getElementById('export-md-btn'),
+    themeToggleBtn: document.getElementById('theme-toggle-btn'),
     apiSettingsToggle: document.getElementById('api-settings-toggle'),
 
     // Overlay & Sidebar
@@ -118,6 +130,19 @@
     questionInput: document.getElementById('question-input'),
     sendBtn: document.getElementById('send-btn'),
     sendBtnLabel: document.getElementById('send-btn-label'),
+
+    // Page Inspector Modal
+    pageModal: document.getElementById('page-inspector-modal'),
+    pageModalTitle: document.getElementById('page-modal-title'),
+    pageModalCounter: document.getElementById('page-modal-counter'),
+    pageModalClose: document.getElementById('page-modal-close'),
+    pageModalHighlightBar: document.getElementById('page-modal-highlight-bar'),
+    pageModalHighlightText: document.getElementById('page-modal-highlight-text'),
+    pageModalBody: document.getElementById('page-modal-body'),
+    pageModalContent: document.getElementById('page-modal-content'),
+    pageModalPrev: document.getElementById('page-modal-prev'),
+    pageModalNext: document.getElementById('page-modal-next'),
+    pageModalFooterCounter: document.getElementById('page-modal-footer-counter'),
 
     // Toasts
     toastStack: document.getElementById('toast-stack'),
@@ -763,6 +788,23 @@
 
       info.appendChild(meta);
 
+      const actions = document.createElement('div');
+      actions.className = 'doc-actions';
+
+      const previewBtn = document.createElement('button');
+      previewBtn.type = 'button';
+      previewBtn.className = 'doc-preview-btn';
+      previewBtn.setAttribute('aria-label', 'Podgląd dokumentu ' + doc.filename);
+      previewBtn.title = 'Otwórz podgląd strony 1';
+      previewBtn.appendChild(createIcon('icon-book-open', 'icon-xs'));
+      const previewLabel = document.createElement('span');
+      previewLabel.textContent = 'Podgląd';
+      previewBtn.appendChild(previewLabel);
+      previewBtn.addEventListener('click', function () {
+        closeMobileSidebar();
+        openPageInspector(doc.id, 1, doc.filename, '');
+      });
+
       const deleteBtn = document.createElement('button');
       deleteBtn.type = 'button';
       deleteBtn.className = 'doc-delete-btn';
@@ -773,9 +815,12 @@
         handleDeleteDocument(doc, deleteBtn);
       });
 
+      actions.appendChild(previewBtn);
+      actions.appendChild(deleteBtn);
+
       li.appendChild(checkboxWrap);
       li.appendChild(info);
-      li.appendChild(deleteBtn);
+      li.appendChild(actions);
       els.documentsList.appendChild(li);
     });
 
@@ -1057,12 +1102,15 @@
     return { row: row, card: card };
   }
 
-  function buildCitationCard(citation, index, openByDefault) {
+  function buildCitationCard(citation, index, openByDefault, questionText) {
     const card = document.createElement('div');
     card.className = 'citation-card' + (openByDefault ? ' is-open' : '');
 
     const excerptPanelId =
       'citation-excerpt-' + Date.now() + '-' + index + '-' + Math.floor(Math.random() * 10000);
+
+    const head = document.createElement('div');
+    head.className = 'citation-head';
 
     const trigger = document.createElement('button');
     trigger.type = 'button';
@@ -1102,6 +1150,25 @@
     trigger.appendChild(left);
     trigger.appendChild(right);
 
+    const previewBtn = document.createElement('button');
+    previewBtn.type = 'button';
+    previewBtn.className = 'citation-preview-btn';
+    previewBtn.appendChild(createIcon('icon-book-open', 'icon-xs'));
+    const previewBtnLabel = document.createElement('span');
+    previewBtnLabel.textContent = 'Podgląd strony ' + (citation.page_number || 1);
+    previewBtn.appendChild(previewBtnLabel);
+    previewBtn.addEventListener('click', function () {
+      openPageInspector(
+        citation.document_id,
+        citation.page_number || 1,
+        citation.filename || 'Dokument PDF',
+        questionText || citation.excerpt || ''
+      );
+    });
+
+    head.appendChild(trigger);
+    head.appendChild(previewBtn);
+
     const excerptWrap = document.createElement('div');
     excerptWrap.className = 'citation-excerpt-wrap';
     excerptWrap.id = excerptPanelId;
@@ -1130,17 +1197,73 @@
       card.classList.toggle('is-open', willOpen);
     });
 
-    card.appendChild(trigger);
+    card.appendChild(head);
     card.appendChild(excerptWrap);
     return card;
   }
 
-  function renderAnswerIntoCard(card, data) {
+  function formatCopyWithCitations(data) {
+    const answerText = String((data && data.answer) || '').trim();
+    const citations = Array.isArray(data && data.citations) ? data.citations : [];
+    if (!citations.length) {
+      return answerText;
+    }
+    const lines = [answerText, '', 'Źródła:'];
+    citations.forEach(function (cit, idx) {
+      lines.push(
+        idx +
+          1 +
+          '. [' +
+          (cit.filename || 'Dokument PDF') +
+          ', str. ' +
+          (cit.page_number || '?') +
+          '] (trafność ' +
+          formatScorePercent(cit.score) +
+          ')'
+      );
+    });
+    return lines.join('\n');
+  }
+
+  async function copyTextToClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } finally {
+      document.body.removeChild(ta);
+    }
+    return ok;
+  }
+
+  function formatMetricsLabel(latencyMs, searchedChunks) {
+    const parts = [];
+    if (typeof latencyMs === 'number' && !Number.isNaN(latencyMs)) {
+      const rounded = latencyMs < 10 ? latencyMs.toFixed(1).replace('.', ',') : String(Math.round(latencyMs));
+      parts.push(rounded + ' ms');
+    }
+    if (typeof searchedChunks === 'number' && searchedChunks >= 0) {
+      parts.push('przeszukano ' + searchedChunks + ' fragm.');
+    }
+    return parts.join(' · ');
+  }
+
+  function renderAnswerIntoCard(card, data, questionText) {
     card.replaceChildren();
     card.removeAttribute('aria-busy');
     card.classList.remove('is-error');
 
-    // Header row with grounding badge + model badge
+    // Header row with grounding badge + model badge + RAG metrics + copy button
     const header = document.createElement('div');
     header.className = 'answer-header';
 
@@ -1168,7 +1291,48 @@
     modelBadge.textContent = modeLabel + modelLabel;
     badges.appendChild(modelBadge);
 
+    const metricsStr = formatMetricsLabel(data.latency_ms, data.searched_chunks);
+    if (metricsStr) {
+      const metricsBadge = document.createElement('span');
+      metricsBadge.className = 'metrics-badge mono-num';
+      metricsBadge.title = 'Czas wyszukiwania RAG i liczba przeszukanych fragmentów';
+      metricsBadge.appendChild(createIcon('icon-activity', 'icon-xs'));
+      const metricsText = document.createElement('span');
+      metricsText.textContent = metricsStr;
+      metricsBadge.appendChild(metricsText);
+      badges.appendChild(metricsBadge);
+    }
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'answer-copy-btn';
+    copyBtn.appendChild(createIcon('icon-copy', 'icon-xs'));
+    const copyLabel = document.createElement('span');
+    copyLabel.textContent = 'Kopiuj z cytatami';
+    copyBtn.appendChild(copyLabel);
+    copyBtn.addEventListener('click', async function () {
+      try {
+        await copyTextToClipboard(formatCopyWithCitations(data));
+        copyBtn.classList.add('is-copied');
+        copyBtn.replaceChildren(createIcon('icon-check', 'icon-xs'));
+        const doneSpan = document.createElement('span');
+        doneSpan.textContent = 'Skopiowano!';
+        copyBtn.appendChild(doneSpan);
+        showToast('Skopiowano odpowiedź wraz ze źródłami.', 'success');
+        window.setTimeout(function () {
+          copyBtn.classList.remove('is-copied');
+          copyBtn.replaceChildren(createIcon('icon-copy', 'icon-xs'));
+          const resetSpan = document.createElement('span');
+          resetSpan.textContent = 'Kopiuj z cytatami';
+          copyBtn.appendChild(resetSpan);
+        }, 2000);
+      } catch (_err) {
+        showToast('Nie udało się skopiować do schowka.', 'error');
+      }
+    });
+
     header.appendChild(badges);
+    header.appendChild(copyBtn);
     card.appendChild(header);
 
     // Formatted answer body
@@ -1196,7 +1360,7 @@
 
       const citHint = document.createElement('span');
       citHint.className = 'citations-hint';
-      citHint.textContent = 'Kliknij źródło, aby rozwinąć dokładny cytat';
+      citHint.textContent = 'Rozwiń cytat lub otwórz pełny podgląd strony';
 
       citHeader.appendChild(citTitle);
       citHeader.appendChild(citHint);
@@ -1205,7 +1369,7 @@
       const citList = document.createElement('div');
       citList.className = 'citations-list';
       citations.forEach(function (citation, idx) {
-        citList.appendChild(buildCitationCard(citation, idx, idx === 0));
+        citList.appendChild(buildCitationCard(citation, idx, idx === 0, questionText));
       });
 
       citationsSection.appendChild(citList);
@@ -1392,7 +1556,20 @@
       if (data && data.rate_limit) {
         applyRateLimitData(data.rate_limit);
       }
-      renderAnswerIntoCard(loadingHandle.card, data || {});
+      const answerData = data || {};
+      state.conversation.push({
+        timestamp: new Date(),
+        question: question,
+        answer: String(answerData.answer || ''),
+        citations: Array.isArray(answerData.citations) ? answerData.citations : [],
+        found_in_documents: Boolean(answerData.found_in_documents),
+        mode: answerData.mode || state.serverMode,
+        model_used: answerData.model_used || state.serverModel,
+        latency_ms: answerData.latency_ms,
+        searched_chunks: answerData.searched_chunks,
+      });
+      updateExportButton();
+      renderAnswerIntoCard(loadingHandle.card, answerData, question);
     } catch (_err) {
       renderErrorIntoCard(
         loadingHandle.card,
@@ -1404,6 +1581,381 @@
       state.isSending = false;
       updateSendControls();
     }
+  }
+
+  /* ==========================================================================
+     Theme Switcher (Light / Dark — strictly in memory, zero persistent storage)
+     ========================================================================== */
+
+  function applyTheme(theme) {
+    const resolved = theme === 'dark' ? 'dark' : 'light';
+    state.theme = resolved;
+    document.documentElement.dataset.theme = resolved;
+    if (els.themeToggleBtn) {
+      const isDark = resolved === 'dark';
+      els.themeToggleBtn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+      els.themeToggleBtn.setAttribute(
+        'aria-label',
+        isDark ? 'Przełącz na motyw jasny' : 'Przełącz na motyw ciemny'
+      );
+      els.themeToggleBtn.title = isDark ? 'Przełącz na motyw jasny' : 'Przełącz na motyw ciemny';
+    }
+  }
+
+  function initTheme() {
+    const prefersDark =
+      window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    applyTheme(prefersDark ? 'dark' : 'light');
+  }
+
+  function toggleTheme() {
+    applyTheme(state.theme === 'dark' ? 'light' : 'dark');
+  }
+
+  /* ==========================================================================
+     Markdown Conversation Export (.md)
+     ========================================================================== */
+
+  function updateExportButton() {
+    if (els.exportMdBtn) {
+      els.exportMdBtn.disabled = state.conversation.length === 0;
+    }
+  }
+
+  function formatDateStamp(date) {
+    const d = date instanceof Date ? date : new Date();
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return yyyy + '-' + mm + '-' + dd;
+  }
+
+  function formatTimeStamp(date) {
+    const d = date instanceof Date ? date : new Date();
+    return (
+      String(d.getHours()).padStart(2, '0') +
+      ':' +
+      String(d.getMinutes()).padStart(2, '0') +
+      ':' +
+      String(d.getSeconds()).padStart(2, '0')
+    );
+  }
+
+  function buildConversationMarkdown() {
+    const now = new Date();
+    const lines = [
+      '# Raport sesji Q&A — Asystent Dokumentacji PDF (RAG)',
+      '',
+      '- **Data eksportu:** ' + formatDateStamp(now) + ' ' + formatTimeStamp(now),
+      '- **Liczba pytań:** ' + state.conversation.length,
+      '- **Zaindeksowane dokumenty:** ' +
+        (state.documents.length
+          ? state.documents
+              .map(function (d) {
+                return d.filename + ' (' + (d.page_count || 0) + ' str.)';
+              })
+              .join(', ')
+          : 'brak'),
+      '',
+      '---',
+      '',
+    ];
+
+    state.conversation.forEach(function (entry, idx) {
+      lines.push('## Pytanie ' + (idx + 1) + ' (' + formatTimeStamp(entry.timestamp) + ')');
+      lines.push('');
+      lines.push('**Pytanie:** ' + entry.question);
+      lines.push('');
+      lines.push(
+        '- **Status weryfikacji:** ' +
+          (entry.found_in_documents ? 'Potwierdzone w źródłach' : 'Brak informacji w dokumentach')
+      );
+      const metricsStr = formatMetricsLabel(entry.latency_ms, entry.searched_chunks);
+      lines.push(
+        '- **Model:** ' +
+          formatModeLabel(entry.mode) +
+          (entry.model_used ? ' (' + entry.model_used + ')' : '') +
+          (metricsStr ? ' · ' + metricsStr : '')
+      );
+      lines.push('');
+      lines.push('### Odpowiedź');
+      lines.push('');
+      lines.push(entry.answer || '_Brak treści odpowiedzi._');
+      lines.push('');
+
+      if (entry.citations && entry.citations.length > 0) {
+        lines.push('### Źródła i cytaty');
+        lines.push('');
+        entry.citations.forEach(function (cit, cIdx) {
+          lines.push(
+            cIdx +
+              1 +
+              '. **[' +
+              (cit.filename || 'Dokument PDF') +
+              ', str. ' +
+              (cit.page_number || '?') +
+              ']** — trafność ' +
+              formatScorePercent(cit.score)
+          );
+          if (cit.excerpt) {
+            const quoted = String(cit.excerpt)
+              .trim()
+              .split(/\r?\n/)
+              .map(function (ln) {
+                return '   > ' + ln;
+              })
+              .join('\n');
+            lines.push(quoted);
+          }
+        });
+        lines.push('');
+      }
+
+      lines.push('---');
+      lines.push('');
+    });
+
+    return lines.join('\n');
+  }
+
+  function exportConversationMarkdown() {
+    if (!state.conversation.length) {
+      showToast('Brak pytań do wyeksportowania.', 'warning');
+      return;
+    }
+
+    const mdContent = buildConversationMarkdown();
+    const filename = 'raport-rag-' + formatDateStamp(new Date()) + '.md';
+    const blob = new Blob([mdContent], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    window.setTimeout(function () {
+      URL.revokeObjectURL(url);
+    }, 1000);
+
+    showToast('Wyeksportowano raport: ' + filename, 'success');
+  }
+
+  /* ==========================================================================
+     Full Page Inspector Modal + Safe DOM <mark> Highlighting
+     ========================================================================== */
+
+  const HIGHLIGHT_FOLD_MAP = {
+    'ą': 'a', 'ć': 'c', 'ę': 'e', 'ł': 'l', 'ń': 'n', 'ó': 'o', 'ś': 's', 'ź': 'z', 'ż': 'z',
+    'Ą': 'a', 'Ć': 'c', 'Ę': 'e', 'Ł': 'l', 'Ń': 'n', 'Ó': 'o', 'Ś': 's', 'Ź': 'z', 'Ż': 'z',
+  };
+
+  const HIGHLIGHT_STOPWORDS = new Set([
+    'czy', 'jest', 'jak', 'jaki', 'jaka', 'jakie', 'jakich', 'jakim', 'ile', 'przy',
+    'dla', 'oraz', 'lub', 'albo', 'nie', 'sie', 'ten', 'tym', 'tego', 'tej', 'tych',
+    'przez', 'nad', 'pod', 'bez', 'jako', 'gdzie', 'kiedy', 'kto', 'maja', 'mozna',
+    'moze', 'byc', 'ktory', 'ktora', 'ktore', 'ktorych', 'wszystkie', 'zostac',
+    'bedzie', 'przysluguje', 'dotyczy', 'dziala', 'wynosi', 'obowiazuja', 'czasie',
+    'the', 'and', 'for', 'with', 'from', 'that', 'this', 'what', 'when', 'how',
+  ]);
+
+  function foldPolishForHighlight(text) {
+    return String(text || '')
+      .replace(/[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/g, function (ch) {
+        return HIGHLIGHT_FOLD_MAP[ch] || ch;
+      })
+      .toLowerCase();
+  }
+
+  function extractHighlightTerms(sourceText) {
+    const folded = foldPolishForHighlight(sourceText);
+    const raw = folded.match(/[a-z0-9]+/g) || [];
+    const terms = [];
+    const seen = new Set();
+    raw.forEach(function (tok) {
+      if (tok.length < 3 || HIGHLIGHT_STOPWORDS.has(tok)) return;
+      if (seen.has(tok)) return;
+      seen.add(tok);
+      terms.push(tok);
+    });
+    return terms.slice(0, 14);
+  }
+
+  function wordMatchesHighlightTerms(wordFolded, terms) {
+    if (!wordFolded || wordFolded.length < 3) return false;
+    for (let i = 0; i < terms.length; i += 1) {
+      const term = terms[i];
+      if (wordFolded === term) return true;
+      if (term.length >= 5 && wordFolded.length >= 5) {
+        const prefixLen = Math.min(5, term.length - 1, wordFolded.length - 1);
+        if (prefixLen >= 4 && wordFolded.slice(0, prefixLen) === term.slice(0, prefixLen)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Renders full page text into container using strictly createTextNode & createElement('mark').
+   */
+  function renderHighlightedPageText(container, pageText, highlightTerms) {
+    container.replaceChildren();
+    const text = String(pageText || '');
+    if (!text.trim()) {
+      const emptyP = document.createElement('p');
+      emptyP.textContent = 'Brak tekstu do wyświetlenia na tej stronie.';
+      container.appendChild(emptyP);
+      return 0;
+    }
+
+    if (!highlightTerms || !highlightTerms.length) {
+      container.appendChild(document.createTextNode(text));
+      return 0;
+    }
+
+    const fragment = document.createDocumentFragment();
+    const wordRe = /[A-Za-z0-9ĄĆĘŁŃÓŚŹŻąćęłńóśźż]+/g;
+    let lastIndex = 0;
+    let matchCount = 0;
+    let match;
+
+    while ((match = wordRe.exec(text)) !== null) {
+      if (match.index > lastIndex) {
+        fragment.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
+      }
+      const originalWord = match[0];
+      const foldedWord = foldPolishForHighlight(originalWord);
+      if (wordMatchesHighlightTerms(foldedWord, highlightTerms)) {
+        const mark = document.createElement('mark');
+        mark.className = 'inspector-mark';
+        mark.textContent = originalWord;
+        fragment.appendChild(mark);
+        matchCount += 1;
+      } else {
+        fragment.appendChild(document.createTextNode(originalWord));
+      }
+      lastIndex = wordRe.lastIndex;
+    }
+
+    if (lastIndex < text.length) {
+      fragment.appendChild(document.createTextNode(text.slice(lastIndex)));
+    }
+
+    container.appendChild(fragment);
+    return matchCount;
+  }
+
+  function updateInspectorNavControls() {
+    const p = state.inspector.pageNumber;
+    const total = Math.max(1, state.inspector.totalPages);
+    els.pageModalTitle.textContent = state.inspector.filename || 'Podgląd dokumentu';
+    els.pageModalCounter.textContent = 'Strona ' + p + ' z ' + total;
+    els.pageModalFooterCounter.textContent = 'Strona ' + p + ' / ' + total;
+    els.pageModalPrev.disabled = p <= 1;
+    els.pageModalNext.disabled = p >= total;
+  }
+
+  async function loadInspectorPage(pageNumber) {
+    const docId = state.inspector.documentId;
+    if (!docId) return;
+
+    state.inspector.pageNumber = pageNumber;
+    updateInspectorNavControls();
+    els.pageModalHighlightBar.hidden = true;
+
+    // Show loading indicator cleanly via DOM API
+    els.pageModalContent.replaceChildren();
+    const loadingDiv = document.createElement('div');
+    loadingDiv.className = 'page-paper-loading';
+    const spinner = document.createElement('span');
+    spinner.className = 'spinner';
+    spinner.setAttribute('aria-hidden', 'true');
+    const loadingText = document.createElement('span');
+    loadingText.textContent = 'Wczytywanie treści strony ' + pageNumber + '…';
+    loadingDiv.appendChild(spinner);
+    loadingDiv.appendChild(loadingText);
+    els.pageModalContent.appendChild(loadingDiv);
+
+    try {
+      const response = await apiFetch(
+        '/api/documents/' + encodeURIComponent(docId) + '/pages/' + encodeURIComponent(pageNumber),
+        { headers: { Accept: 'application/json' } }
+      );
+      const data = await parseJsonSafe(response);
+
+      if (!response.ok || !data) {
+        els.pageModalContent.replaceChildren();
+        const errDiv = document.createElement('div');
+        errDiv.className = 'page-paper-error';
+        errDiv.textContent = extractErrorDetail(
+          data,
+          'Nie udało się wczytać treści strony ' + pageNumber + '.'
+        );
+        els.pageModalContent.appendChild(errDiv);
+        return;
+      }
+
+      state.inspector.filename = data.filename || state.inspector.filename;
+      state.inspector.pageNumber = Number(data.page_number) || pageNumber;
+      state.inspector.totalPages = Number(data.total_pages) || state.inspector.totalPages;
+      updateInspectorNavControls();
+
+      const matchCount = renderHighlightedPageText(
+        els.pageModalContent,
+        data.text || '',
+        state.inspector.highlightTerms
+      );
+
+      if (matchCount > 0) {
+        els.pageModalHighlightBar.hidden = false;
+        els.pageModalHighlightText.textContent =
+          'Podświetlono dopasowane terminy z zapytania (' + matchCount + ' trafień na stronie)';
+        const firstMark = els.pageModalContent.querySelector('mark.inspector-mark');
+        if (firstMark && typeof firstMark.scrollIntoView === 'function') {
+          window.requestAnimationFrame(function () {
+            firstMark.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          });
+        }
+      } else {
+        els.pageModalHighlightBar.hidden = true;
+        els.pageModalBody.scrollTop = 0;
+      }
+    } catch (_err) {
+      els.pageModalContent.replaceChildren();
+      const errDiv = document.createElement('div');
+      errDiv.className = 'page-paper-error';
+      errDiv.textContent = 'Błąd połączenia podczas ładowania treści strony.';
+      els.pageModalContent.appendChild(errDiv);
+    }
+  }
+
+  function openPageInspector(docId, pageNumber, filename, highlightQuery) {
+    if (!docId) return;
+    closeApiDrawer();
+    closeMobileSidebar();
+
+    const docObj = state.documents.find(function (d) {
+      return d.id === docId;
+    });
+
+    state.inspector.isOpen = true;
+    state.inspector.documentId = docId;
+    state.inspector.filename = filename || (docObj && docObj.filename) || 'Dokument PDF';
+    state.inspector.pageNumber = Math.max(1, parseInt(pageNumber, 10) || 1);
+    state.inspector.totalPages = (docObj && docObj.page_count) || state.inspector.pageNumber;
+    state.inspector.highlightTerms = extractHighlightTerms(highlightQuery || '');
+
+    els.pageModal.hidden = false;
+    loadInspectorPage(state.inspector.pageNumber);
+    els.pageModalClose.focus();
+  }
+
+  function closePageInspector() {
+    if (!state.inspector.isOpen) return;
+    state.inspector.isOpen = false;
+    els.pageModal.hidden = true;
   }
 
   /* ==========================================================================
@@ -1447,6 +1999,31 @@
 
   function bindEvents() {
     // Header & drawers
+    if (els.themeToggleBtn) {
+      els.themeToggleBtn.addEventListener('click', toggleTheme);
+    }
+    if (els.exportMdBtn) {
+      els.exportMdBtn.addEventListener('click', exportConversationMarkdown);
+    }
+
+    // Page Inspector modal controls
+    els.pageModalClose.addEventListener('click', closePageInspector);
+    els.pageModal.addEventListener('click', function (event) {
+      if (event.target === els.pageModal) {
+        closePageInspector();
+      }
+    });
+    els.pageModalPrev.addEventListener('click', function () {
+      if (state.inspector.pageNumber > 1) {
+        loadInspectorPage(state.inspector.pageNumber - 1);
+      }
+    });
+    els.pageModalNext.addEventListener('click', function () {
+      if (state.inspector.pageNumber < state.inspector.totalPages) {
+        loadInspectorPage(state.inspector.pageNumber + 1);
+      }
+    });
+
     els.apiSettingsToggle.addEventListener('click', function () {
       if (els.apiDrawer.hidden) {
         openApiDrawer();
@@ -1467,8 +2044,21 @@
 
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape') {
+        if (state.inspector.isOpen) {
+          closePageInspector();
+          return;
+        }
         closeApiDrawer();
         closeMobileSidebar();
+      } else if (state.inspector.isOpen) {
+        if (event.key === 'ArrowLeft' && state.inspector.pageNumber > 1) {
+          loadInspectorPage(state.inspector.pageNumber - 1);
+        } else if (
+          event.key === 'ArrowRight' &&
+          state.inspector.pageNumber < state.inspector.totalPages
+        ) {
+          loadInspectorPage(state.inspector.pageNumber + 1);
+        }
       }
     });
 
@@ -1596,8 +2186,10 @@
     // Reset conversation
     els.resetChatBtn.addEventListener('click', function () {
       state.messageCount = 0;
+      state.conversation = [];
       els.messagesFeed.replaceChildren();
       updateConversationVisibility();
+      updateExportButton();
       els.questionInput.focus();
     });
 
@@ -1624,10 +2216,12 @@
      ========================================================================== */
 
   async function init() {
+    initTheme();
     bindEvents();
     syncSettingsUI();
     autoResizeTextarea();
     updateConversationVisibility();
+    updateExportButton();
     await detectBackendAndLoadStatus();
     await fetchDocuments(true);
   }

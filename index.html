@@ -89,6 +89,45 @@
         <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
         <circle cx="12" cy="12" r="3"/>
       </symbol>
+      <symbol id="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="5"/>
+        <line x1="12" y1="1" x2="12" y2="3"/>
+        <line x1="12" y1="21" x2="12" y2="23"/>
+        <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
+        <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+        <line x1="1" y1="12" x2="3" y2="12"/>
+        <line x1="21" y1="12" x2="23" y2="12"/>
+        <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
+        <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+      </symbol>
+      <symbol id="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+      </symbol>
+      <symbol id="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+      </symbol>
+      <symbol id="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="20 6 9 17 4 12"/>
+      </symbol>
+      <symbol id="icon-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="7 10 12 15 17 10"/>
+        <line x1="12" y1="15" x2="12" y2="3"/>
+      </symbol>
+      <symbol id="icon-arrow-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="15 18 9 12 15 6"/>
+      </symbol>
+      <symbol id="icon-arrow-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="9 18 15 12 9 6"/>
+      </symbol>
+      <symbol id="icon-book-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/>
+        <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
+      </symbol>
+      <symbol id="icon-activity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+      </symbol>
     </defs>
   </svg>
 
@@ -142,6 +181,31 @@
             <div class="rate-progress-fill" id="header-rate-fill" style="width: 100%;"></div>
           </div>
         </div>
+
+        <!-- Export Conversation (.md) -->
+        <button
+          type="button"
+          id="export-md-btn"
+          class="btn btn-secondary btn-header-export"
+          title="Eksportuj historię rozmowy do pliku Markdown (.md)"
+          disabled
+        >
+          <svg class="icon icon-sm" aria-hidden="true"><use href="#icon-download"></use></svg>
+          <span>Eksportuj (.md)</span>
+        </button>
+
+        <!-- Light / Dark Theme Toggle -->
+        <button
+          type="button"
+          id="theme-toggle-btn"
+          class="icon-btn theme-toggle-btn"
+          aria-label="Przełącz motyw jasny lub ciemny"
+          aria-pressed="false"
+          title="Przełącz motyw jasny / ciemny"
+        >
+          <svg class="icon icon-sm icon-theme-sun" aria-hidden="true"><use href="#icon-sun"></use></svg>
+          <svg class="icon icon-sm icon-theme-moon" aria-hidden="true"><use href="#icon-moon"></use></svg>
+        </button>
 
         <!-- API Settings Drawer Toggle -->
         <button
@@ -399,6 +463,15 @@
                     <span class="prompt-card-tag">Wsparcie i gwarancja</span>
                     <span class="prompt-card-text">W jakich godzinach działa wsparcie techniczne?</span>
                   </button>
+
+                  <button
+                    type="button"
+                    class="prompt-card prompt-card-wide"
+                    data-question="Jakie standardy szyfrowania obowiązują i w jakim czasie zgłasza się naruszenie RODO do UODO?"
+                  >
+                    <span class="prompt-card-tag">Polityka bezpieczeństwa i RODO</span>
+                    <span class="prompt-card-text">Jakie standardy szyfrowania obowiązują i w jakim czasie zgłasza się naruszenie RODO do UODO?</span>
+                  </button>
                 </div>
               </div>
             </section>
@@ -596,6 +669,56 @@
         </section>
       </div>
     </aside>
+
+    <!-- Full Page Inspector Modal -->
+    <div
+      class="page-modal-backdrop"
+      id="page-inspector-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="page-modal-title"
+      hidden
+    >
+      <div class="page-modal-dialog">
+        <div class="page-modal-header">
+          <div class="page-modal-heading">
+            <span class="page-modal-badge mono-num" id="page-modal-counter">Strona 1 z 1</span>
+            <h2 class="page-modal-title" id="page-modal-title">Podgląd dokumentu</h2>
+          </div>
+          <button
+            type="button"
+            id="page-modal-close"
+            class="icon-btn"
+            aria-label="Zamknij podgląd strony"
+          >
+            <svg class="icon" aria-hidden="true"><use href="#icon-close"></use></svg>
+          </button>
+        </div>
+
+        <div class="page-modal-highlight-bar" id="page-modal-highlight-bar" hidden>
+          <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-sparkles"></use></svg>
+          <span id="page-modal-highlight-text">Podświetlono dopasowane terminy z zapytania</span>
+        </div>
+
+        <div class="page-modal-body" id="page-modal-body">
+          <article class="page-paper" id="page-modal-content" aria-live="polite">
+            <!-- Full page text with safe <mark> highlights injected via DOM API -->
+          </article>
+        </div>
+
+        <div class="page-modal-footer">
+          <button type="button" id="page-modal-prev" class="btn btn-secondary">
+            <svg class="icon icon-sm" aria-hidden="true"><use href="#icon-arrow-left"></use></svg>
+            <span>Poprzednia</span>
+          </button>
+          <span class="page-modal-footer-meta mono-num" id="page-modal-footer-counter">Strona 1 / 1</span>
+          <button type="button" id="page-modal-next" class="btn btn-secondary">
+            <span>Następna</span>
+            <svg class="icon icon-sm" aria-hidden="true"><use href="#icon-arrow-right"></use></svg>
+          </button>
+        </div>
+      </div>
+    </div>
 
     <!-- Toast Notification Stack -->
     <div class="toast-stack" id="toast-stack" aria-live="polite" aria-atomic="true"></div>
