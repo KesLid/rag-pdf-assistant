@@ -142,19 +142,21 @@ def extract_pages(pdf_bytes: bytes) -> tuple[int, list[tuple[int, str]]]:
     return total_pages, pages
 
 
-def process_pdf(
+def process_pdf_with_pages(
     pdf_bytes: bytes,
     document_id: str,
     filename: str,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     overlap: int = DEFAULT_CHUNK_OVERLAP,
-) -> tuple[int, list[ChunkRecord]]:
-    """Extract text page-by-page and build ChunkRecord list preserving exact 1-indexed pages."""
+) -> tuple[int, dict[int, str], list[ChunkRecord]]:
+    """Extract text page-by-page returning (total_pages, page_text_map, chunks)."""
     total_pages, pages = extract_pages(pdf_bytes)
 
+    page_texts: dict[int, str] = {}
     chunks: list[ChunkRecord] = []
     chunk_index = 0
     for page_number, page_text in pages:
+        page_texts[page_number] = page_text
         page_chunks = chunk_page_text(page_text, chunk_size=chunk_size, overlap=overlap)
         for text_fragment in page_chunks:
             chunks.append(
@@ -172,4 +174,22 @@ def process_pdf(
     if not chunks:
         raise ValueError("Nie udało się utworzyć fragmentów tekstowych z dokumentu PDF.")
 
+    return total_pages, page_texts, chunks
+
+
+def process_pdf(
+    pdf_bytes: bytes,
+    document_id: str,
+    filename: str,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
+    overlap: int = DEFAULT_CHUNK_OVERLAP,
+) -> tuple[int, list[ChunkRecord]]:
+    """Extract text page-by-page and build ChunkRecord list preserving exact 1-indexed pages."""
+    total_pages, _page_texts, chunks = process_pdf_with_pages(
+        pdf_bytes=pdf_bytes,
+        document_id=document_id,
+        filename=filename,
+        chunk_size=chunk_size,
+        overlap=overlap,
+    )
     return total_pages, chunks

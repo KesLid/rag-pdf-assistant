@@ -76,6 +76,18 @@ class AskResponse(BaseModel):
     mode: str
     model_used: str
     rate_limit: RateLimitInfo
+    latency_ms: float = Field(default=0.0, ge=0.0)
+    searched_chunks: int = Field(default=0, ge=0)
+
+
+class PageContentResponse(BaseModel):
+    """Response payload for GET /api/documents/{doc_id}/pages/{page_number}."""
+
+    document_id: str
+    filename: str
+    page_number: int = Field(..., ge=1)
+    total_pages: int = Field(..., ge=1)
+    text: str
 
 
 class HealthResponse(BaseModel):

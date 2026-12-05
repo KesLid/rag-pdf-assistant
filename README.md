@@ -5,6 +5,7 @@
 ![RAG](https://img.shields.io/badge/RAG-BM25%20%2B%20TF--IDF-6366F1?style=flat-square)
 ![Docker](https://img.shields.io/badge/Docker-Non--Root-2496ED?style=flat-square&logo=docker&logoColor=white)
 ![LiveDemo](https://img.shields.io/badge/LiveDemo-GitHub%20Pages-0EA5E9?style=flat-square&logo=githubpages&logoColor=white)
+![Version](https://img.shields.io/badge/Wersja-1.1.0-8B5CF6?style=flat-square)
 ![License](https://img.shields.io/badge/Licencja-MIT-10B981?style=flat-square)
 
 Aplikacja webowa klasy **RAG (Retrieval-Augmented Generation)** zbudowana w **Pythonie (FastAPI)**, która umożliwia przesyłanie firmowych plików PDF (cenników, regulaminów, procedur, dokumentacji technicznej) i zadawanie pytań w języku naturalnym. System zwraca **odpowiedzi osadzone wyłącznie w źródłach**, wskazując **dokładną nazwę dokumentu, numer strony oraz cytowany fragment tekstu**, a wbudowany **rate limiter per-IP** chroni zasoby oraz budżet API.
@@ -22,15 +23,19 @@ Aplikacja webowa klasy **RAG (Retrieval-Augmented Generation)** zbudowana w **Py
 
 - **Q&A dla plików PDF (przetwarzanie strona po stronie):** ekstrakcja tekstu z użyciem `pypdf` z zachowaniem dokładnych numerów stron (`1-indexed`) i podziałem na nakładające się fragmenty (chunking z overlapem).
 - **Dokładne cytowania źródeł i numerów stron:** każda odpowiedź zawiera listę źródeł (`[Dokument, str. X]`), współczynnik dopasowania oraz rozwijany cytat z oryginalnego dokumentu. Brak pasujących informacji skutkuje jawnym komunikatem (`found_in_documents: false`) zamiast halucynacji.
+- **Podgląd pełnej strony źródłowej (`Page Inspector`, v1.1.0):** jednym kliknięciem (*Podgląd strony X* na karcie źródła lub *Podgląd* w panelu dokumentów) otworzysz pełną treść strony PDF z nawigacją *Poprzednia / Następna* oraz bezpiecznym podświetleniem dopasowanych terminów (`<mark>` bez `innerHTML`).
+- **Eksport sesji Q&A do Markdown (`.md`) i kopiowanie z cytatami (v1.1.0):** przycisk *Kopiuj z cytatami* przy każdej odpowiedzi AI oraz przycisk *Eksportuj (.md)* generujący gotowy raport sesji (`raport-rag-YYYY-MM-DD.md`) z pełnymi źródłami.
+- **Metryki wykonania RAG i Dark Mode (v1.1.0):** każda odpowiedź zwraca czas wykonania (`latency_ms`) i liczbę przeszukanych fragmentów (`searched_chunks`), a nagłówek zawiera przełącznik motywu **Jasny / Ciemny** respektujący `prefers-color-scheme: dark`.
 - **Lekki, hybrydowy retriever BM25 + TF-IDF:** w pełni pythonowy silnik wyszukiwania z normalizacją polskich znaków diakrytycznych i obsługą odmian — bez ciężkich zależności typu PyTorch/FAISS, dzięki czemu aplikacja startuje w sekundy nawet na darmowych planach chmurowych.
 - **Rate Limiting per-IP (`HTTP 429` + nagłówki):** bezpieczny wątkowo mechanizm przesuwnego okna (limit minutowy i dzienny) obsługujący `X-Forwarded-For` za reverse proxy. Zwraca nagłówki `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` oraz `Retry-After` wraz z licznikiem odliczania w interfejsie.
 - **Tryb Demo + Gemini API + OpenAI API + BYOK:**
   - **Tryb Demo (`LLM_PROVIDER=demo`):** działa natychmiast, bez klucza API i bez żadnych kosztów — generuje przejrzystą syntezę ekstrakcyjną na podstawie znalezionych fragmentów z cytowaniami.
   - **Gemini API / OpenAI API:** generowanie odpowiedzi przez `httpx` (async) ze ścisłym promptem uziemiającym (grounded prompt).
   - **BYOK (Bring Your Own Key):** opcjonalne podanie własnego klucza w sesji przeglądarki (`X-LLM-Provider`, `X-API-Key`) bez zapisywania po stronie serwera.
-- **Gotowe przykładowe dokumenty na start:** przy pierwszym uruchomieniu (`AUTO_LOAD_SAMPLES=true`) ładowane są dwa polskie dokumenty biznesowe z `sample_docs/`:
+- **Gotowe przykładowe dokumenty na start (3 PDF-y, łącznie 10 stron):** przy pierwszym uruchomieniu (`AUTO_LOAD_SAMPLES=true`) ładowane są trzy polskie dokumenty biznesowe z `sample_docs/`:
   - `Cennik_Uslug_IT_2026.pdf` (3 strony — pakiety Starter/Business/Enterprise, SLA, rabat 15%, migracja do chmury, warunki płatności),
-  - `Regulamin_i_Procedury_Firmowe.pdf` (4 strony — praca zdalna, zgłaszanie incydentów bezpieczeństwa, fakturowanie, godziny wsparcia, onboarding).
+  - `Regulamin_i_Procedury_Firmowe.pdf` (4 strony — praca zdalna, zgłaszanie incydentów bezpieczeństwa, fakturowanie, godziny wsparcia, onboarding),
+  - `Polityka_Bezpieczenstwa_i_RODO_2026.pdf` (3 strony — zasady RODO, kontakt do IOD, retencja 5 lat, szyfrowanie AES-256 / TLS 1.3, MFA/2FA, backupy co 6 h w dwóch regionach UE, zgłaszanie naruszeń do UODO w 72 h, audyty i realizacja praw podmiotów danych w 14 dni).
 
 ---
 
@@ -58,13 +63,14 @@ flowchart LR
 | Metoda | Ścieżka | Opis | Kody statusu |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/` | Interfejs webowy aplikacji (`static/index.html`) | `200` |
-| `GET` | `/api/health` | Lekki healthcheck dla chmury (`status`, `mode`, `documents_count`, `version`) | `200` |
+| `GET` | `/api/health` | Lekki healthcheck dla chmury (`status`, `mode`, `documents_count`, `version: "1.1.0"`) | `200` |
 | `GET` | `/api/status` | Aktywny tryb LLM, model, statystyki bazy dokumentów i stan limitu zapytań | `200` |
 | `GET` | `/api/documents` | Lista wszystkich zaindeksowanych dokumentów PDF wraz z liczbą stron i chunków | `200` |
+| `GET` | `/api/documents/{doc_id}/pages/{page_number}` | Pełna treść wskazanej strony PDF dla Page Inspectora (`document_id`, `filename`, `page_number`, `total_pages`, `text`) | `200`, `404` |
 | `POST` | `/api/documents/upload` | Upload i indeksacja pliku PDF (`multipart/form-data`, pole `file`) | `201`, `400`, `413`, `429` |
 | `POST` | `/api/documents/load-samples` | Załadowanie przykładowych plików PDF z katalogu `sample_docs/` | `200` |
 | `DELETE` | `/api/documents/{doc_id}` | Usunięcie wybranego dokumentu z indeksu | `200`, `404` |
-| `POST` | `/api/ask` | Zadanie pytania (`question`, `document_ids`, `top_k`) i pobranie odpowiedzi z cytowaniami | `200`, `422`, `429`, `502` |
+| `POST` | `/api/ask` | Zadanie pytania (`question`, `document_ids`, `top_k`) — odpowiedź, cytowania oraz metryki (`latency_ms`, `searched_chunks`) | `200`, `422`, `429`, `502` |
 
 ### Przykładowe zapytanie `POST /api/ask`
 
@@ -115,7 +121,8 @@ rag-pdf-assistant/
 │   └── app.js              # Logika frontendu (vanilla JS, XSS-safe)
 ├── sample_docs/
 │   ├── Cennik_Uslug_IT_2026.pdf
-│   └── Regulamin_i_Procedury_Firmowe.pdf
+│   ├── Regulamin_i_Procedury_Firmowe.pdf
+│   └── Polityka_Bezpieczenstwa_i_RODO_2026.pdf
 ├── scripts/
 │   └── generate_sample_pdfs.py
 ├── tests/                  # Testy jednostkowe i integracyjne (pytest + TestClient)

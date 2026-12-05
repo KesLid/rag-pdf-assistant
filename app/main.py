@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from pathlib import Path
+import time
 from typing import Optional
 
 from fastapi import FastAPI, File, Header, HTTPException, Request, UploadFile
@@ -19,6 +20,7 @@ from app.models import (
     DocumentsListResponse,
     HealthResponse,
     LoadSamplesResponse,
+    PageContentResponse,
     StatusResponse,
     UploadResponse,
 )
@@ -182,6 +184,35 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         documents, loaded_count = storage.load_sample_documents()
         return LoadSamplesResponse(documents=documents, loaded_count=loaded_count)
 
+    @app.get(
+        "/api/documents/{doc_id}/pages/{page_number}",
+        response_model=PageContentResponse,
+    )
+    async def get_document_page(doc_id: str, page_number: int) -> PageContentResponse:
+        doc = storage.get_document(doc_id)
+        if doc is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Nie znaleziono dokumentu o identyfikatorze '{doc_id}'.",
+            )
+        result = storage.get_page_content(doc_id, page_number)
+        if result is None:
+            raise HTTPException(
+                status_code=404,
+                detail=(
+                    f"Strona {page_number} jest poza zakresem dokumentu "
+                    f"„{doc.filename}” (liczba stron: {doc.page_count})."
+                ),
+            )
+        doc_info, page_text = result
+        return PageContentResponse(
+            document_id=doc_info.id,
+            filename=doc_info.filename,
+            page_number=page_number,
+            total_pages=doc_info.page_count,
+            text=page_text,
+        )
+
     @app.delete("/api/documents/{doc_id}", response_model=DeleteDocumentResponse)
     async def delete_document(doc_id: str) -> DeleteDocumentResponse:
         deleted = storage.delete_document(doc_id)
@@ -215,7 +246,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 headers=rate_limiter.headers_for(rate_info, retry_after=retry_after),
             )
 
+        started_at = time.perf_counter()
         chunks = storage.get_chunks(payload.document_ids)
+        searched_chunks = len(chunks)
         hits = rag_engine.search(
             question=payload.question,
             chunks=chunks,
@@ -237,6 +270,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 headers=rate_limiter.headers_for(rate_info),
             )
 
+        latency_ms = round((time.perf_counter() - started_at) * 1000.0, 1)
         citations = [hit.to_citation() for hit in hits] if gen_result.found_in_documents else []
         response_model = AskResponse(
             answer=gen_result.answer,
@@ -245,6 +279,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             mode=gen_result.mode,
             model_used=gen_result.model_used,
             rate_limit=rate_info,
+            latency_ms=latency_ms,
+            searched_chunks=searched_chunks,
         )
         return JSONResponse(
             status_code=200,

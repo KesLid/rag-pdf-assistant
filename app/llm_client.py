@@ -32,7 +32,10 @@ GROUNDED_SYSTEM_PROMPT = (
 
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?=[A-ZĄĆĘŁŃÓŚŹŻ0-9])")
 _SOFT_WRAP_RE = re.compile(r"(?<![.!?:])\n(?!\s*(?:•|-|\*|\d+\.\s))")
-_FACT_SIGNAL_RE = re.compile(r"\d+|%|PLN|EUR|VAT|SLA|MFA|VPN|24/7", re.IGNORECASE)
+_FACT_SIGNAL_RE = re.compile(
+    r"\d+|%|PLN|EUR|VAT|SLA|MFA|2FA|VPN|24/7|AES|TLS|RODO|UODO|IOD|FIDO2|GDPR",
+    re.IGNORECASE,
+)
 
 
 class LLMClientError(Exception):

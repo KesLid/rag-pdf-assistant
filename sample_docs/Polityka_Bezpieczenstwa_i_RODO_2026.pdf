@@ -1,0 +1,241 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 3 0 R >>
+endobj
+2 0 obj
+<< /Title (Polityka Bezpiecze\361stwa Informacji i RODO 2026) /Author (CloudCraft / NovaCloud Security Compliance) /Producer (RAG PDF Assistant Pure-Python Generator) >>
+endobj
+3 0 obj
+<< /Type /Pages /Kids [ 9 0 R 11 0 R 13 0 R ] /Count 3 >>
+endobj
+4 0 obj
+<< /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [ 140 /Sacute 143 /Zacute 156 /sacute 159 /zacute 163 /Lslash 165 /Aogonek 175 /Zdotaccent 179 /lslash 185 /aogonek 191 /zdotaccent 198 /Cacute 202 /Eogonek 209 /Nacute 230 /cacute 234 /eogonek 241 /nacute ] >>
+endobj
+5 0 obj
+<< /Length 664 >>
+stream
+/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+/CMapName /Adobe-Identity-UCS def
+/CMapType 2 def
+1 begincodespacerange
+<00> <FF>
+endcodespacerange
+1 beginbfrange
+<20> <7E> <0020>
+endbfrange
+25 beginbfchar
+<80> <20AC>
+<84> <201E>
+<8C> <015A>
+<8F> <0179>
+<94> <201D>
+<95> <2022>
+<96> <2013>
+<97> <2014>
+<9C> <015B>
+<9F> <017A>
+<A3> <0141>
+<A5> <0104>
+<A7> <00A7>
+<AF> <017B>
+<B3> <0142>
+<B9> <0105>
+<BF> <017C>
+<C6> <0106>
+<CA> <0118>
+<D1> <0143>
+<D3> <00D3>
+<E6> <0107>
+<EA> <0119>
+<F1> <0144>
+<F3> <00F3>
+endbfchar
+endcmap
+CMapName currentdict /CMap defineresource pop
+end
+end
+endstream
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding 4 0 R /ToUnicode 5 0 R >>
+endobj
+7 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding 4 0 R /ToUnicode 5 0 R >>
+endobj
+8 0 obj
+<< /Length 2408 >>
+stream
+0.18 0.27 0.52 RG 1.2 w 50 808 m 545 808 l S
+0.82 0.85 0.90 RG 0.6 w 50 54 m 545 54 l S
+BT
+0.35 0.40 0.48 rg
+/F1 8.5 Tf
+1 0 0 1 50 816 Tm (CloudCraft Security | Polityka Bezpiecze\361stwa i RODO 2026) Tj
+ET
+BT
+0.10 0.12 0.18 rg
+/F2 15.5 Tf
+1 0 0 1 50.0 782.0 Tm (Polityka Bezpiecze\361stwa Informacji i RODO 2026) Tj
+/F1 10.0 Tf
+1 0 0 1 50.0 756.0 Tm (CloudCraft / NovaCloud Security Compliance | Dokument nr SEC-RODO-2026 | Obowi\271zuje) Tj
+1 0 0 1 50.0 742.0 Tm (od 01.01.2026) Tj
+/F2 12.0 Tf
+1 0 0 1 50.0 706.0 Tm (1. Zasady przetwarzania danych osobowych \(RODO\)) Tj
+/F1 10.0 Tf
+1 0 0 1 50.0 684.0 Tm (Organizacja przetwarza dane osobowe zgodnie z Rozporz\271dzeniem Parlamentu) Tj
+1 0 0 1 50.0 669.5 Tm (Europejskiego i Rady \(UE\) 2016/679 \(RODO\), stosuj\271c zasady zgodno\234ci z prawem,) Tj
+1 0 0 1 50.0 655.0 Tm (przejrzysto\234ci, minimalizacji danych, ograniczenia celu, integralno\234ci, poufno\234ci) Tj
+1 0 0 1 50.0 640.5 Tm (oraz rozliczalno\234ci.) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 619.5 Tm (\225 Inspektor Ochrony Danych \(IOD\): Wyznaczono Inspektora Ochrony Danych) Tj
+1 0 0 1 60.0 605.0 Tm (  dost\352pnego pod adresem e-mail iod@cloudcraft.pl. Z IOD mo\277na kontaktowa\346 si\352) Tj
+1 0 0 1 60.0 590.5 Tm (  we wszystkich sprawach dotycz\271cych przetwarzania danych osobowych, ocen) Tj
+1 0 0 1 60.0 576.0 Tm (  skutk\363w DPIA oraz realizacji praw podmiot\363w danych.) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 557.0 Tm (\225 Okres retencji dokumentacji finansowej i log\363w: Dokumentacja) Tj
+1 0 0 1 60.0 542.5 Tm (  finansowo-ksi\352gowa, faktury oraz logi audytowe i systemowe przechowywane s\271) Tj
+1 0 0 1 60.0 528.0 Tm (  przez okres 5 lat \(licz\271c od ko\361ca roku kalendarzowego, w kt\363rym powsta\263) Tj
+1 0 0 1 60.0 513.5 Tm (  obowi\271zek podatkowy lub zarejestrowano zdarzenie\). Po up\263ywie okresu retencji) Tj
+1 0 0 1 60.0 499.0 Tm (  dane podlegaj\271 bezpiecznemu usuni\352ciu lub trwa\263ej anonimizacji.) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 480.0 Tm (\225 Rejestr czynno\234ci i powierzenie danych: Rejestr Czynno\234ci Przetwarzania \(RCP\)) Tj
+1 0 0 1 60.0 465.5 Tm (  oraz umowy powierzenia przetwarzania danych \(DPA\) z podwykonawcami chmurowymi) Tj
+1 0 0 1 60.0 451.0 Tm (  s\271 przegl\271dane co najmniej raz w roku przez IOD oraz dzia\263 prawny.) Tj
+ET
+BT
+0.40 0.45 0.52 rg
+/F1 8.5 Tf
+1 0 0 1 50 38 Tm (Strona 1 z 3 | Dokument demonstracyjny RAG PDF Assistant) Tj
+ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 3 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 6 0 R /F2 7 0 R >> >> /Contents 8 0 R >>
+endobj
+10 0 obj
+<< /Length 2451 >>
+stream
+0.18 0.27 0.52 RG 1.2 w 50 808 m 545 808 l S
+0.82 0.85 0.90 RG 0.6 w 50 54 m 545 54 l S
+BT
+0.35 0.40 0.48 rg
+/F1 8.5 Tf
+1 0 0 1 50 816 Tm (CloudCraft Security | Polityka Bezpiecze\361stwa i RODO 2026) Tj
+ET
+BT
+0.10 0.12 0.18 rg
+/F2 12.0 Tf
+1 0 0 1 50.0 772.0 Tm (2. Standardy szyfrowania, MFA/2FA i kopie zapasowe) Tj
+/F1 10.0 Tf
+1 0 0 1 50.0 750.0 Tm (Wszystkie zasoby informatyczne oraz dane klient\363w podlegaj\271 obowi\271zkowym \234rodkom) Tj
+1 0 0 1 50.0 735.5 Tm (technicznym chroni\271cym poufno\234\346, integralno\234\346 i dost\352pno\234\346 informacji:) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 714.5 Tm (\225 Szyfrowanie danych w spoczynku \(data at rest\): Wszystkie bazy danych, wolumeny) Tj
+1 0 0 1 60.0 700.0 Tm (  dyskowe, magazyny obiektowe oraz kopie zapasowe s\271 obowi\271zkowo szyfrowane) Tj
+1 0 0 1 60.0 685.5 Tm (  standardem AES-256 z zarz\271dzaniem kluczami w module KMS i automatyczn\271 rotacj\271) Tj
+1 0 0 1 60.0 671.0 Tm (  kluczy co 90 dni.) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 652.0 Tm (\225 Szyfrowanie danych w tranzycie \(data in transit\): Ca\263a komunikacja sieciowa) Tj
+1 0 0 1 60.0 637.5 Tm (  \(API REST, panel WWW, po\263\271czenia mi\352dzy us\263ugami i bazami danych\) jest) Tj
+1 0 0 1 60.0 623.0 Tm (  szyfrowana protoko\263em TLS 1.3 z wymuszonym nag\263\363wkiem HSTS oraz wy\263\271czonymi) Tj
+1 0 0 1 60.0 608.5 Tm (  starszymi wersjami TLS 1.0/1.1.) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 589.5 Tm (\225 Obowi\271zkowe uwierzytelnianie dwusk\263adnikowe \(MFA/2FA\): Wszystkie konta) Tj
+1 0 0 1 60.0 575.0 Tm (  pracownik\363w, administrator\363w oraz dost\352py do \234rodowisk chmurowych i) Tj
+1 0 0 1 60.0 560.5 Tm (  repozytori\363w kodu wymagaj\271 aktywnego uwierzytelniania MFA/2FA \(klucze) Tj
+1 0 0 1 60.0 546.0 Tm (  sprz\352towe FIDO2/WebAuthn lub aplikacje TOTP\).) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 527.0 Tm (\225 Automatyczne kopie zapasowe \(backupy\): System wykonuje automatyczne,) Tj
+1 0 0 1 60.0 512.5 Tm (  szyfrowane backupy co 6 godzin z replikacj\271 geograficzn\271 w dw\363ch niezale\277nych) Tj
+1 0 0 1 60.0 498.0 Tm (  regionach Unii Europejskiej \(region podstawowy Warszawa / Frankfurt oraz) Tj
+1 0 0 1 60.0 483.5 Tm (  zapasowy Dublin / Pary\277\). Comiesi\352czne testy odtwarzania \(DR drill\) weryfikuj\271) Tj
+1 0 0 1 60.0 469.0 Tm (  cele RPO <= 6 godzin i RTO <= 2 godziny.) Tj
+ET
+BT
+0.40 0.45 0.52 rg
+/F1 8.5 Tf
+1 0 0 1 50 38 Tm (Strona 2 z 3 | Dokument demonstracyjny RAG PDF Assistant) Tj
+ET
+endstream
+endobj
+11 0 obj
+<< /Type /Page /Parent 3 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 6 0 R /F2 7 0 R >> >> /Contents 10 0 R >>
+endobj
+12 0 obj
+<< /Length 2788 >>
+stream
+0.18 0.27 0.52 RG 1.2 w 50 808 m 545 808 l S
+0.82 0.85 0.90 RG 0.6 w 50 54 m 545 54 l S
+BT
+0.35 0.40 0.48 rg
+/F1 8.5 Tf
+1 0 0 1 50 816 Tm (CloudCraft Security | Polityka Bezpiecze\361stwa i RODO 2026) Tj
+ET
+BT
+0.10 0.12 0.18 rg
+/F2 12.0 Tf
+1 0 0 1 50.0 772.0 Tm (3. Procedura narusze\361 ochrony danych \(UODO 72h\)) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 750.0 Tm (\225 Zg\263aszanie narusze\361 do Prezesa UODO: Ka\277de stwierdzone naruszenie ochrony) Tj
+1 0 0 1 60.0 735.5 Tm (  danych osobowych \(data breach\) skutkuj\271ce ryzykiem naruszenia praw lub) Tj
+1 0 0 1 60.0 721.0 Tm (  wolno\234ci os\363b fizycznych podlega obowi\271zkowemu zg\263oszeniu do Prezesa Urz\352du) Tj
+1 0 0 1 60.0 706.5 Tm (  Ochrony Danych Osobowych \(UODO\) w ci\271gu 72 godzin od momentu stwierdzenia) Tj
+1 0 0 1 60.0 692.0 Tm (  naruszenia. Zg\263oszenie koordynuje IOD \(iod@cloudcraft.pl\) wraz z zespo\263em) Tj
+1 0 0 1 60.0 677.5 Tm (  bezpiecze\361stwa.) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 658.5 Tm (\225 Informowanie os\363b dotkni\352tych naruszeniem: Je\277eli naruszenie wi\271\277e si\352 z) Tj
+1 0 0 1 60.0 644.0 Tm (  wysokim ryzykiem dla praw lub wolno\234ci os\363b fizycznych, organizacja zawiadamia) Tj
+1 0 0 1 60.0 629.5 Tm (  je bez zb\352dnej zw\263oki prostym i jasnym j\352zykiem wraz z opisem podj\352tych) Tj
+1 0 0 1 60.0 615.0 Tm (  \234rodk\363w zaradczych.) Tj
+/F2 12.0 Tf
+1 0 0 1 50.0 587.5 Tm (4. Audyty bezpiecze\361stwa, pentesty i prawa podmiot\363w danych) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 565.5 Tm (\225 Kwartalne audyty i testy penetracyjne: Infrastruktura chmurowa oraz aplikacje) Tj
+1 0 0 1 60.0 551.0 Tm (  produkcyjne przechodz\271 kwartalne audyty bezpiecze\361stwa \(co 3 miesi\271ce\) oraz) Tj
+1 0 0 1 60.0 536.5 Tm (  niezale\277ne testy penetracyjne \(pentesty OWASP ASVS\), uzupe\263nione o) Tj
+1 0 0 1 60.0 522.0 Tm (  automatyczne skanowanie podatno\234ci SAST/DAST w CI/CD.) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 503.0 Tm (\225 Realizacja praw podmiot\363w danych \(RODO art. 15\22622\): Osoby, kt\363rych dane s\271) Tj
+1 0 0 1 60.0 488.5 Tm (  przetwarzane, maj\271 prawo \277\271dania dost\352pu do danych, ich sprostowania,) Tj
+1 0 0 1 60.0 474.0 Tm (  usuni\352cia \(prawo do bycia zapomnianym\), ograniczenia przetwarzania oraz) Tj
+1 0 0 1 60.0 459.5 Tm (  przenoszenia danych w ustrukturyzowanym formacie JSON/CSV.) Tj
+/F1 10.0 Tf
+1 0 0 1 60.0 440.5 Tm (\225 Termin realizacji wniosk\363w: Wszystkie wnioski dotycz\271ce praw podmiot\363w danych) Tj
+1 0 0 1 60.0 426.0 Tm (  \(dost\352p, usuni\352cie, przenoszenie\) kierowane na adres iod@cloudcraft.pl s\271) Tj
+1 0 0 1 60.0 411.5 Tm (  realizowane maksymalnie w ci\271gu 14 dni od daty otrzymania wniosku.) Tj
+ET
+BT
+0.40 0.45 0.52 rg
+/F1 8.5 Tf
+1 0 0 1 50 38 Tm (Strona 3 z 3 | Dokument demonstracyjny RAG PDF Assistant) Tj
+ET
+endstream
+endobj
+13 0 obj
+<< /Type /Page /Parent 3 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 6 0 R /F2 7 0 R >> >> /Contents 12 0 R >>
+endobj
+xref
+0 14
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000249 00000 n 
+0000000322 00000 n 
+0000000611 00000 n 
+0000001325 00000 n 
+0000001428 00000 n 
+0000001536 00000 n 
+0000003995 00000 n 
+0000004131 00000 n 
+0000006634 00000 n 
+0000006772 00000 n 
+0000009612 00000 n 
+trailer
+<< /Size 14 /Root 1 0 R /Info 2 0 R >>
+startxref
+9750
+%%EOF

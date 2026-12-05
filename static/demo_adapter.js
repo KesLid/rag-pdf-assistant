@@ -102,6 +102,40 @@
         ].join('\n'),
       ],
     },
+    {
+      id: 'sample-polityka-bezpieczenstwa-i-rodo-2026',
+      filename: 'Polityka_Bezpieczenstwa_i_RODO_2026.pdf',
+      size_bytes: 10108,
+      is_sample: true,
+      pages: [
+        [
+          'Polityka Bezpieczeństwa Informacji i RODO 2026',
+          'CloudCraft / NovaCloud Security Compliance | Dokument nr SEC-RODO-2026 | Obowiązuje od 01.01.2026',
+          '1. Zasady przetwarzania danych osobowych (RODO)',
+          'Organizacja przetwarza dane osobowe zgodnie z Rozporządzeniem Parlamentu Europejskiego i Rady (UE) 2016/679 (RODO), stosując zasady zgodności z prawem, przejrzystości, minimalizacji danych, ograniczenia celu, integralności, poufności oraz rozliczalności.',
+          '• Inspektor Ochrony Danych (IOD): Wyznaczono Inspektora Ochrony Danych dostępnego pod adresem e-mail iod@cloudcraft.pl. Z IOD można kontaktować się we wszystkich sprawach dotyczących przetwarzania danych osobowych, ocen skutków DPIA oraz realizacji praw podmiotów danych.',
+          '• Okres retencji dokumentacji finansowej i logów: Dokumentacja finansowo-księgowa, faktury oraz logi audytowe i systemowe przechowywane są przez okres 5 lat (licząc od końca roku kalendarzowego, w którym powstał obowiązek podatkowy lub zarejestrowano zdarzenie). Po upływie okresu retencji dane podlegają bezpiecznemu usunięciu lub trwałej anonimizacji.',
+          '• Rejestr czynności i powierzenie danych: Rejestr Czynności Przetwarzania (RCP) oraz umowy powierzenia przetwarzania danych (DPA) z podwykonawcami chmurowymi są przeglądane co najmniej raz w roku przez IOD oraz dział prawny.',
+        ].join('\n'),
+        [
+          '2. Standardy szyfrowania, MFA/2FA i kopie zapasowe',
+          'Wszystkie zasoby informatyczne oraz dane klientów podlegają obowiązkowym środkom technicznym chroniącym poufność, integralność i dostępność informacji:',
+          '• Szyfrowanie danych w spoczynku (data at rest): Wszystkie bazy danych, wolumeny dyskowe, magazyny obiektowe oraz kopie zapasowe są obowiązkowo szyfrowane standardem AES-256 z zarządzaniem kluczami w module KMS i automatyczną rotacją kluczy co 90 dni.',
+          '• Szyfrowanie danych w tranzycie (data in transit): Cała komunikacja sieciowa (API REST, panel WWW, połączenia między usługami i bazami danych) jest szyfrowana protokołem TLS 1.3 z wymuszonym nagłówkiem HSTS oraz wyłączonymi starszymi wersjami TLS 1.0/1.1.',
+          '• Obowiązkowe uwierzytelnianie dwuskładnikowe (MFA/2FA): Wszystkie konta pracowników, administratorów oraz dostępy do środowisk chmurowych i repozytoriów kodu wymagają aktywnego uwierzytelniania MFA/2FA (klucze sprzętowe FIDO2/WebAuthn lub aplikacje TOTP).',
+          '• Automatyczne kopie zapasowe (backupy): System wykonuje automatyczne, szyfrowane backupy co 6 godzin z replikacją geograficzną w dwóch niezależnych regionach Unii Europejskiej (region podstawowy Warszawa / Frankfurt oraz zapasowy Dublin / Paryż). Comiesięczne testy odtwarzania (DR drill) weryfikują cele RPO <= 6 godzin i RTO <= 2 godziny.',
+        ].join('\n'),
+        [
+          '3. Procedura naruszeń ochrony danych (UODO 72h)',
+          '• Zgłaszanie naruszeń do Prezesa UODO: Każde stwierdzone naruszenie ochrony danych osobowych (data breach) skutkujące ryzykiem naruszenia praw lub wolności osób fizycznych podlega obowiązkowemu zgłoszeniu do Prezesa Urzędu Ochrony Danych Osobowych (UODO) w ciągu 72 godzin od momentu stwierdzenia naruszenia. Zgłoszenie koordynuje IOD (iod@cloudcraft.pl) wraz z zespołem bezpieczeństwa.',
+          '• Informowanie osób dotkniętych naruszeniem: Jeżeli naruszenie wiąże się z wysokim ryzykiem dla praw lub wolności osób fizycznych, organizacja zawiadamia je bez zbędnej zwłoki prostym i jasnym językiem wraz z opisem podjętych środków zaradczych.',
+          '4. Audyty bezpieczeństwa, pentesty i prawa podmiotów danych',
+          '• Kwartalne audyty i testy penetracyjne: Infrastruktura chmurowa oraz aplikacje produkcyjne przechodzą kwartalne audyty bezpieczeństwa (co 3 miesiące) oraz niezależne testy penetracyjne (pentesty OWASP ASVS), uzupełnione o automatyczne skanowanie podatności SAST/DAST w CI/CD.',
+          '• Realizacja praw podmiotów danych (RODO art. 15–22): Osoby, których dane są przetwarzane, mają prawo żądania dostępu do danych, ich sprostowania, usunięcia (prawo do bycia zapomnianym), ograniczenia przetwarzania oraz przenoszenia danych w ustrukturyzowanym formacie JSON/CSV.',
+          '• Termin realizacji wniosków: Wszystkie wnioski dotyczące praw podmiotów danych (dostęp, usunięcie, przenoszenie) kierowane na adres iod@cloudcraft.pl są realizowane maksymalnie w ciągu 14 dni od daty otrzymania wniosku.',
+        ].join('\n'),
+      ],
+    },
   ];
 
   /* ==========================================================================
@@ -153,6 +187,11 @@
     ['gwarancja', 'gwarancji', 'warranty'],
     ['migracja', 'migracji', 'chmury', 'chmurowej', 'cloud'],
     ['reakcji', 'sla', 'dostepnosc'],
+    ['szyfrowanie', 'szyfrowania', 'szyfrowane', 'aes-256', 'tls', 'encryption'],
+    ['backup', 'backupy', 'backupow', 'kopie', 'kopii', 'zapasowe', 'zapasowych'],
+    ['rodo', 'gdpr', 'uodo', 'iod'],
+    ['retencji', 'retencja', 'przechowywania', 'przechowywane', 'retention'],
+    ['pentesty', 'penetracyjne', 'penetracyjnych'],
   ];
 
   const SYNONYM_LOOKUP = Object.create(null);
@@ -794,6 +833,7 @@
   const store = {
     documents: [],
     chunks: [],
+    pagesByDocId: Object.create(null),
     initialized: false,
   };
 
@@ -828,6 +868,7 @@
     };
 
     store.documents.push(docInfo);
+    store.pagesByDocId[docId] = pages.slice();
     docChunks.forEach(function (c) {
       store.chunks.push(c);
     });
@@ -901,7 +942,7 @@
         status: 'ok',
         mode: 'demo',
         documents_count: store.documents.length,
-        version: '1.0.0-pages-demo',
+        version: '1.1.0',
       });
     }
 
@@ -999,6 +1040,43 @@
       }
     }
 
+    // GET /api/documents/{doc_id}/pages/{page_number}
+    if (upperMethod === 'GET') {
+      const pageMatch = cleanPath.match(/^\/api\/documents\/([^/]+)\/pages\/([^/]+)$/);
+      if (pageMatch) {
+        const docId = decodeURIComponent(pageMatch[1]);
+        const pageStr = decodeURIComponent(pageMatch[2]);
+        const docInfo = store.documents.find(function (d) {
+          return d.id === docId;
+        });
+        const pages = store.pagesByDocId[docId];
+        if (!docInfo || !pages) {
+          return makeResponse(404, { detail: 'Nie znaleziono dokumentu o podanym ID.' });
+        }
+        if (!/^\d+$/.test(pageStr)) {
+          return makeResponse(404, { detail: 'Nieprawidłowy numer strony.' });
+        }
+        const pageNum = parseInt(pageStr, 10);
+        if (pageNum < 1 || pageNum > pages.length) {
+          return makeResponse(404, {
+            detail:
+              'Strona ' +
+              pageNum +
+              ' nie istnieje (dokument zawiera ' +
+              pages.length +
+              ' stron).',
+          });
+        }
+        return makeResponse(200, {
+          document_id: docInfo.id,
+          filename: docInfo.filename,
+          page_number: pageNum,
+          total_pages: pages.length,
+          text: pages[pageNum - 1],
+        });
+      }
+    }
+
     // DELETE /api/documents/{id}
     if (upperMethod === 'DELETE' && cleanPath.startsWith('/api/documents/')) {
       const docId = decodeURIComponent(cleanPath.slice('/api/documents/'.length));
@@ -1009,6 +1087,7 @@
       if (store.documents.length === beforeLen) {
         return makeResponse(404, { detail: 'Nie znaleziono dokumentu o podanym ID.' });
       }
+      delete store.pagesByDocId[docId];
       store.chunks = store.chunks.filter(function (c) {
         return c.document_id !== docId;
       });
@@ -1017,6 +1096,11 @@
 
     // POST /api/ask
     if (upperMethod === 'POST' && cleanPath === '/api/ask') {
+      const startTime =
+        typeof performance !== 'undefined' && typeof performance.now === 'function'
+          ? performance.now()
+          : Date.now();
+
       const providerHeader = getHeaderCaseInsensitive(headers, 'X-LLM-Provider').toLowerCase();
       if (providerHeader === 'gemini' || providerHeader === 'openai') {
         return makeResponse(400, {
@@ -1063,6 +1147,12 @@
         ? Array.from(new Set(payload.document_ids))
         : null;
 
+      const candidateCount = Array.isArray(documentIds)
+        ? store.chunks.filter(function (c) {
+            return documentIds.indexOf(c.document_id) !== -1;
+          }).length
+        : store.chunks.length;
+
       const hits = searchChunks(question, store.chunks, documentIds, topK);
       const synthesis = synthesizeGroundedAnswer(question, hits);
       const citations = hits.map(function (h) {
@@ -1076,6 +1166,12 @@
         };
       });
 
+      const endTime =
+        typeof performance !== 'undefined' && typeof performance.now === 'function'
+          ? performance.now()
+          : Date.now();
+      const latencyMs = Number(Math.max(0.1, endTime - startTime).toFixed(1));
+
       return makeResponse(
         200,
         {
@@ -1085,6 +1181,8 @@
           mode: 'demo',
           model_used: MODEL_LABEL,
           rate_limit: rlCheck.rateLimit,
+          latency_ms: latencyMs,
+          searched_chunks: candidateCount,
         },
         {
           'X-RateLimit-Limit': rlCheck.rateLimit.limit_per_minute,

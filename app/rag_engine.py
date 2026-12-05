@@ -81,6 +81,11 @@ _SYNONYM_GROUPS: tuple[frozenset[str], ...] = (
     frozenset({"gwarancja", "gwarancji", "warranty"}),
     frozenset({"migracja", "migracji", "chmury", "chmurowej", "cloud"}),
     frozenset({"reakcji", "sla", "dostepnosc"}),
+    frozenset({"szyfrowanie", "szyfrowania", "szyfrowane", "aes-256", "tls", "encryption"}),
+    frozenset({"backup", "backupy", "backupow", "kopie", "kopii", "zapasowe", "zapasowych"}),
+    frozenset({"rodo", "gdpr", "uodo", "iod"}),
+    frozenset({"retencji", "retencja", "przechowywania", "przechowywane", "retention"}),
+    frozenset({"pentesty", "penetracyjne", "penetracyjnych"}),
 )
 
 _SYNONYM_LOOKUP: dict[str, str] = {}

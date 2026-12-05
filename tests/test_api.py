@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from app.config import PROJECT_ROOT, Settings
 from app.main import create_app
+from app.storage import DocumentStorage
 from scripts.generate_sample_pdfs import PageBlock, write_pdf
 
 
@@ -69,6 +71,8 @@ def test_root_static_health_status_and_sample_documents(tmp_path: Path) -> None:
         # Static assets are mounted cleanly
         js_resp = client.get("/static/app.js")
         assert js_resp.status_code == 200
+        demo_resp = client.get("/static/demo_adapter.js")
+        assert demo_resp.status_code == 200
         css_resp = client.get("/static/styles.css")
         assert css_resp.status_code == 200
 
@@ -78,17 +82,17 @@ def test_root_static_health_status_and_sample_documents(tmp_path: Path) -> None:
         hdata = health.json()
         assert hdata["status"] == "ok"
         assert hdata["mode"] == "demo"
-        assert hdata["documents_count"] == 2
-        assert hdata["version"]
+        assert hdata["documents_count"] == 3
+        assert hdata["version"] == "1.1.0"
 
         # GET /api/status
         status = client.get("/api/status")
         assert status.status_code == 200
         sdata = status.json()
         assert sdata["mode"] == "demo"
-        assert sdata["documents_count"] == 2
-        assert sdata["total_pages"] == 7
-        assert sdata["total_chunks"] >= 7
+        assert sdata["documents_count"] == 3
+        assert sdata["total_pages"] == 10
+        assert sdata["total_chunks"] >= 10
         assert sdata["rate_limit"]["limit_per_minute"] == 10
         assert sdata["rate_limit"]["remaining_minute"] == 10
 
@@ -96,12 +100,14 @@ def test_root_static_health_status_and_sample_documents(tmp_path: Path) -> None:
         docs_resp = client.get("/api/documents")
         assert docs_resp.status_code == 200
         docs = docs_resp.json()["documents"]
-        assert len(docs) == 2
+        assert len(docs) == 3
         by_name = {d["filename"]: d for d in docs}
         assert by_name["Cennik_Uslug_IT_2026.pdf"]["page_count"] == 3
         assert by_name["Cennik_Uslug_IT_2026.pdf"]["is_sample"] is True
         assert by_name["Regulamin_i_Procedury_Firmowe.pdf"]["page_count"] == 4
         assert by_name["Regulamin_i_Procedury_Firmowe.pdf"]["is_sample"] is True
+        assert by_name["Polityka_Bezpieczenstwa_i_RODO_2026.pdf"]["page_count"] == 3
+        assert by_name["Polityka_Bezpieczenstwa_i_RODO_2026.pdf"]["is_sample"] is True
 
 
 def test_upload_validation_and_lifecycle(tmp_path: Path) -> None:
@@ -203,12 +209,15 @@ def test_ask_grounded_answer_citations_filter_and_not_found(tmp_path: Path) -> N
         assert body["found_in_documents"] is True
         assert body["mode"] == "demo"
         assert body["model_used"]
+        assert isinstance(body["latency_ms"], (int, float)) and body["latency_ms"] >= 0.0
+        assert isinstance(body["searched_chunks"], int) and body["searched_chunks"] >= 10
+        all_searched = body["searched_chunks"]
         assert len(body["citations"]) >= 1
         assert body["citations"][0]["filename"] == "Cennik_Uslug_IT_2026.pdf"
         assert body["citations"][0]["page_number"] == 1
         assert "[Cennik_Uslug_IT_2026.pdf, str. 1]" in body["answer"]
 
-        # Respects document_ids filter (only Regulamin)
+        # Respects document_ids filter (only Regulamin) and searched_chunks reflects filter
         filtered = client.post(
             "/api/ask",
             json={
@@ -220,6 +229,7 @@ def test_ask_grounded_answer_citations_filter_and_not_found(tmp_path: Path) -> N
         assert filtered.status_code == 200
         fdata = filtered.json()
         assert fdata["found_in_documents"] is True
+        assert 0 < fdata["searched_chunks"] < all_searched
         assert all(c["document_id"] == regulamin_id for c in fdata["citations"])
         assert fdata["citations"][0]["page_number"] == 4
 
@@ -323,8 +333,8 @@ def test_delete_and_reload_sample_documents(tmp_path: Path) -> None:
         loaded = client.post("/api/documents/load-samples")
         assert loaded.status_code == 200
         ldata = loaded.json()
-        assert ldata["loaded_count"] == 2
-        assert len(ldata["documents"]) == 2
+        assert ldata["loaded_count"] == 3
+        assert len(ldata["documents"]) == 3
 
         # Second call is idempotent
         loaded_again = client.post("/api/documents/load-samples")
@@ -334,9 +344,71 @@ def test_delete_and_reload_sample_documents(tmp_path: Path) -> None:
         # Delete one sample and reload only the missing one
         first_id = ldata["documents"][0]["id"]
         assert client.delete(f"/api/documents/{first_id}").status_code == 200
-        assert len(client.get("/api/documents").json()["documents"]) == 1
+        assert len(client.get("/api/documents").json()["documents"]) == 2
 
         reloaded = client.post("/api/documents/load-samples")
         assert reloaded.status_code == 200
         assert reloaded.json()["loaded_count"] == 1
-        assert len(reloaded.json()["documents"]) == 2
+        assert len(reloaded.json()["documents"]) == 3
+
+
+def test_page_inspector_endpoint_and_legacy_index_compat(tmp_path: Path) -> None:
+    app = create_app(_make_settings(tmp_path, rate_limit_per_minute=20))
+    with TestClient(app) as client:
+        docs = client.get("/api/documents").json()["documents"]
+        rodo_doc = next(d for d in docs if d["filename"] == "Polityka_Bezpieczenstwa_i_RODO_2026.pdf")
+        rodo_id = rodo_doc["id"]
+
+        # Valid page inspection on 3rd sample PDF (pages 1, 2, 3)
+        p1 = client.get(f"/api/documents/{rodo_id}/pages/1")
+        assert p1.status_code == 200
+        p1_data = p1.json()
+        assert p1_data["document_id"] == rodo_id
+        assert p1_data["filename"] == "Polityka_Bezpieczenstwa_i_RODO_2026.pdf"
+        assert p1_data["page_number"] == 1
+        assert p1_data["total_pages"] == 3
+        assert "iod@cloudcraft.pl" in p1_data["text"]
+
+        p2 = client.get(f"/api/documents/{rodo_id}/pages/2")
+        assert p2.status_code == 200
+        assert "AES-256" in p2.json()["text"]
+        assert "TLS 1.3" in p2.json()["text"]
+
+        p3 = client.get(f"/api/documents/{rodo_id}/pages/3")
+        assert p3.status_code == 200
+        assert "72 godzin" in " ".join(p3.json()["text"].split())
+
+        # Out-of-bounds page numbers and unknown doc_id -> 404
+        assert client.get(f"/api/documents/{rodo_id}/pages/0").status_code == 404
+        assert client.get(f"/api/documents/{rodo_id}/pages/-1").status_code == 404
+        assert client.get(f"/api/documents/{rodo_id}/pages/4").status_code == 404
+        assert client.get("/api/documents/nonexistent-doc/pages/1").status_code == 404
+
+        # Works for newly uploaded custom PDFs as well
+        custom_bytes = _create_custom_pdf_bytes(tmp_path, "Custom_Inspector.pdf")
+        up = client.post(
+            "/api/documents/upload",
+            files={"file": ("Custom_Inspector.pdf", custom_bytes, "application/pdf")},
+        )
+        assert up.status_code == 201
+        custom_id = up.json()["document"]["id"]
+        custom_p2 = client.get(f"/api/documents/{custom_id}/pages/2")
+        assert custom_p2.status_code == 200
+        assert custom_p2.json()["total_pages"] == 2
+        assert "14 dni" in " ".join(custom_p2.json()["text"].split())
+
+    # Legacy index.json backward-compatibility (strip "pages" key and reload)
+    index_file = tmp_path / "data" / "index.json"
+    raw = json.loads(index_file.read_text(encoding="utf-8"))
+    raw.pop("pages", None)
+    index_file.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+
+    reloaded_storage = DocumentStorage(
+        data_dir=tmp_path / "data",
+        sample_docs_dir=PROJECT_ROOT / "sample_docs",
+    )
+    reloaded_storage.load_from_disk()
+    reconstructed = reloaded_storage.get_page_content(rodo_id, 2)
+    assert reconstructed is not None
+    assert "AES-256" in reconstructed[1]
+

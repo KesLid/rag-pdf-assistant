@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Optional
 
 from app.models import ChunkRecord, DocumentInfo
-from app.pdf_processor import process_pdf
+from app.pdf_processor import process_pdf_with_pages
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +40,7 @@ class DocumentStorage:
         self._lock = threading.RLock()
         self._documents: dict[str, DocumentInfo] = {}
         self._chunks_by_doc: dict[str, list[ChunkRecord]] = {}
+        self._pages_by_doc: dict[str, dict[int, str]] = {}
 
     def _persist(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -50,13 +51,25 @@ class DocumentStorage:
                 for doc_chunks in self._chunks_by_doc.values()
                 for chunk in doc_chunks
             ],
+            "pages": {
+                doc_id: {str(page_num): text for page_num, text in pages.items()}
+                for doc_id, pages in self._pages_by_doc.items()
+            },
         }
         tmp_path = self.data_dir / f".index.{uuid.uuid4().hex[:8]}.tmp"
         tmp_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         os.replace(tmp_path, self.index_path)
 
+    @staticmethod
+    def _reconstruct_pages_from_chunks(chunks: list[ChunkRecord]) -> dict[int, str]:
+        """Fallback page reconstruction for older index.json files without a 'pages' map."""
+        grouped: dict[int, list[str]] = {}
+        for chunk in chunks:
+            grouped.setdefault(chunk.page_number, []).append(chunk.text)
+        return {page_num: "\n\n".join(parts) for page_num, parts in grouped.items()}
+
     def load_from_disk(self) -> None:
-        """Restore persisted documents and chunks if index.json exists."""
+        """Restore persisted documents, pages, and chunks if index.json exists."""
         with self._lock:
             if not self.index_path.exists():
                 return
@@ -73,12 +86,27 @@ class DocumentStorage:
                     if chunk.document_id in chunks_by_doc:
                         chunks_by_doc[chunk.document_id].append(chunk)
 
+                raw_pages = raw.get("pages")
+                pages_by_doc: dict[str, dict[int, str]] = {}
+                for doc_id in docs:
+                    if isinstance(raw_pages, dict) and isinstance(raw_pages.get(doc_id), dict):
+                        pages_by_doc[doc_id] = {
+                            int(page_num): str(text)
+                            for page_num, text in raw_pages[doc_id].items()
+                        }
+                    else:
+                        pages_by_doc[doc_id] = self._reconstruct_pages_from_chunks(
+                            chunks_by_doc[doc_id]
+                        )
+
                 self._documents = docs
                 self._chunks_by_doc = chunks_by_doc
+                self._pages_by_doc = pages_by_doc
             except Exception as exc:
                 logger.warning("Failed to load persisted index from %s: %s", self.index_path, exc)
                 self._documents = {}
                 self._chunks_by_doc = {}
+                self._pages_by_doc = {}
 
     def index_pdf_bytes(
         self,
@@ -91,7 +119,7 @@ class DocumentStorage:
         safe_name = Path(filename).name.strip() or "dokument.pdf"
         resolved_id = doc_id or uuid.uuid4().hex[:12]
 
-        page_count, chunks = process_pdf(
+        page_count, page_texts, chunks = process_pdf_with_pages(
             pdf_bytes=pdf_bytes,
             document_id=resolved_id,
             filename=safe_name,
@@ -110,6 +138,7 @@ class DocumentStorage:
         with self._lock:
             self._documents[doc_info.id] = doc_info
             self._chunks_by_doc[doc_info.id] = chunks
+            self._pages_by_doc[doc_info.id] = page_texts
             self._persist()
 
         return doc_info
@@ -153,12 +182,28 @@ class DocumentStorage:
         with self._lock:
             return self._documents.get(doc_id)
 
+    def get_page_content(self, doc_id: str, page_number: int) -> Optional[tuple[DocumentInfo, str]]:
+        """Return (DocumentInfo, page_text) for a valid 1-indexed page, or None if missing/out of range."""
+        with self._lock:
+            doc = self._documents.get(doc_id)
+            if doc is None or page_number < 1 or page_number > doc.page_count:
+                return None
+            page_map = self._pages_by_doc.get(doc_id, {})
+            if page_number in page_map:
+                return doc, page_map[page_number]
+            # Fallback if page was missing from map but chunks exist.
+            reconstructed = self._reconstruct_pages_from_chunks(
+                self._chunks_by_doc.get(doc_id, [])
+            )
+            return doc, reconstructed.get(page_number, "")
+
     def delete_document(self, doc_id: str) -> bool:
         with self._lock:
             if doc_id not in self._documents:
                 return False
             self._documents.pop(doc_id, None)
             self._chunks_by_doc.pop(doc_id, None)
+            self._pages_by_doc.pop(doc_id, None)
             self._persist()
             return True
 
@@ -193,4 +238,5 @@ class DocumentStorage:
         with self._lock:
             self._documents.clear()
             self._chunks_by_doc.clear()
+            self._pages_by_doc.clear()
             self._persist()

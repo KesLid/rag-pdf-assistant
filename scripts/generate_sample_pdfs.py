@@ -586,8 +586,118 @@ def build_regulamin_pages() -> list[list[PageBlock]]:
     return [page_1, page_2, page_3, page_4]
 
 
+def build_rodo_security_pages() -> list[list[PageBlock]]:
+    """Return the 3-page Polish Information Security & GDPR (RODO) policy content."""
+    page_1 = [
+        PageBlock("Polityka Bezpieczeństwa Informacji i RODO 2026", "title"),
+        PageBlock(
+            "CloudCraft / NovaCloud Security Compliance | Dokument nr SEC-RODO-2026 | Obowiązuje od 01.01.2026",
+            "subtitle",
+        ),
+        PageBlock("1. Zasady przetwarzania danych osobowych (RODO)", "heading"),
+        PageBlock(
+            "Organizacja przetwarza dane osobowe zgodnie z Rozporządzeniem Parlamentu Europejskiego i Rady "
+            "(UE) 2016/679 (RODO), stosując zasady zgodności z prawem, przejrzystości, minimalizacji danych, "
+            "ograniczenia celu, integralności, poufności oraz rozliczalności.",
+            "body",
+        ),
+        PageBlock(
+            "Inspektor Ochrony Danych (IOD): Wyznaczono Inspektora Ochrony Danych dostępnego pod adresem "
+            "e-mail iod@cloudcraft.pl. Z IOD można kontaktować się we wszystkich sprawach dotyczących "
+            "przetwarzania danych osobowych, ocen skutków DPIA oraz realizacji praw podmiotów danych.",
+            "bullet",
+        ),
+        PageBlock(
+            "Okres retencji dokumentacji finansowej i logów: Dokumentacja finansowo-księgowa, faktury "
+            "oraz logi audytowe i systemowe przechowywane są przez okres 5 lat (licząc od końca roku "
+            "kalendarzowego, w którym powstał obowiązek podatkowy lub zarejestrowano zdarzenie). Po upływie "
+            "okresu retencji dane podlegają bezpiecznemu usunięciu lub trwałej anonimizacji.",
+            "bullet",
+        ),
+        PageBlock(
+            "Rejestr czynności i powierzenie danych: Rejestr Czynności Przetwarzania (RCP) oraz umowy "
+            "powierzenia przetwarzania danych (DPA) z podwykonawcami chmurowymi są przeglądane co najmniej "
+            "raz w roku przez IOD oraz dział prawny.",
+            "bullet",
+        ),
+    ]
+
+    page_2 = [
+        PageBlock("2. Standardy szyfrowania, MFA/2FA i kopie zapasowe", "heading"),
+        PageBlock(
+            "Wszystkie zasoby informatyczne oraz dane klientów podlegają obowiązkowym środkom technicznym "
+            "chroniącym poufność, integralność i dostępność informacji:",
+            "body",
+        ),
+        PageBlock(
+            "Szyfrowanie danych w spoczynku (data at rest): Wszystkie bazy danych, wolumeny dyskowe, "
+            "magazyny obiektowe oraz kopie zapasowe są obowiązkowo szyfrowane standardem AES-256 z "
+            "zarządzaniem kluczami w module KMS i automatyczną rotacją kluczy co 90 dni.",
+            "bullet",
+        ),
+        PageBlock(
+            "Szyfrowanie danych w tranzycie (data in transit): Cała komunikacja sieciowa (API REST, "
+            "panel WWW, połączenia między usługami i bazami danych) jest szyfrowana protokołem TLS 1.3 "
+            "z wymuszonym nagłówkiem HSTS oraz wyłączonymi starszymi wersjami TLS 1.0/1.1.",
+            "bullet",
+        ),
+        PageBlock(
+            "Obowiązkowe uwierzytelnianie dwuskładnikowe (MFA/2FA): Wszystkie konta pracowników, "
+            "administratorów oraz dostępy do środowisk chmurowych i repozytoriów kodu wymagają aktywnego "
+            "uwierzytelniania MFA/2FA (klucze sprzętowe FIDO2/WebAuthn lub aplikacje TOTP).",
+            "bullet",
+        ),
+        PageBlock(
+            "Automatyczne kopie zapasowe (backupy): System wykonuje automatyczne, szyfrowane backupy "
+            "co 6 godzin z replikacją geograficzną w dwóch niezależnych regionach Unii Europejskiej "
+            "(region podstawowy Warszawa / Frankfurt oraz zapasowy Dublin / Paryż). Comiesięczne testy "
+            "odtwarzania (DR drill) weryfikują cele RPO <= 6 godzin i RTO <= 2 godziny.",
+            "bullet",
+        ),
+    ]
+
+    page_3 = [
+        PageBlock("3. Procedura naruszeń ochrony danych (UODO 72h)", "heading"),
+        PageBlock(
+            "Zgłaszanie naruszeń do Prezesa UODO: Każde stwierdzone naruszenie ochrony danych osobowych "
+            "(data breach) skutkujące ryzykiem naruszenia praw lub wolności osób fizycznych podlega "
+            "obowiązkowemu zgłoszeniu do Prezesa Urzędu Ochrony Danych Osobowych (UODO) w ciągu 72 godzin "
+            "od momentu stwierdzenia naruszenia. Zgłoszenie koordynuje IOD (iod@cloudcraft.pl) wraz z "
+            "zespołem bezpieczeństwa.",
+            "bullet",
+        ),
+        PageBlock(
+            "Informowanie osób dotkniętych naruszeniem: Jeżeli naruszenie wiąże się z wysokim ryzykiem "
+            "dla praw lub wolności osób fizycznych, organizacja zawiadamia je bez zbędnej zwłoki prostym "
+            "i jasnym językiem wraz z opisem podjętych środków zaradczych.",
+            "bullet",
+        ),
+        PageBlock("4. Audyty bezpieczeństwa, pentesty i prawa podmiotów danych", "heading"),
+        PageBlock(
+            "Kwartalne audyty i testy penetracyjne: Infrastruktura chmurowa oraz aplikacje produkcyjne "
+            "przechodzą kwartalne audyty bezpieczeństwa (co 3 miesiące) oraz niezależne testy penetracyjne "
+            "(pentesty OWASP ASVS), uzupełnione o automatyczne skanowanie podatności SAST/DAST w CI/CD.",
+            "bullet",
+        ),
+        PageBlock(
+            "Realizacja praw podmiotów danych (RODO art. 15–22): Osoby, których dane są przetwarzane, "
+            "mają prawo żądania dostępu do danych, ich sprostowania, usunięcia (prawo do bycia zapomnianym), "
+            "ograniczenia przetwarzania oraz przenoszenia danych w ustrukturyzowanym formacie JSON/CSV.",
+            "bullet",
+        ),
+        PageBlock(
+            "Termin realizacji wniosków: Wszystkie wnioski dotyczące praw podmiotów danych (dostęp, "
+            "usunięcie, przenoszenie) kierowane na adres iod@cloudcraft.pl są realizowane maksymalnie "
+            "w ciągu 14 dni od daty otrzymania wniosku.",
+            "bullet",
+        ),
+    ]
+
+    return [page_1, page_2, page_3]
+
+
 def generate_all_samples(output_dir: Path | None = None) -> list[Path]:
-    """Generate both sample Polish PDFs into sample_docs/ and return their paths."""
+    """Generate all three sample Polish PDFs into sample_docs/ and return their paths."""
     project_root = Path(__file__).resolve().parent.parent
     target_dir = output_dir or (project_root / "sample_docs")
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -610,7 +720,16 @@ def generate_all_samples(output_dir: Path | None = None) -> list[Path]:
         pages=build_regulamin_pages(),
     )
 
-    return [cennik_path, regulamin_path]
+    rodo_path = target_dir / "Polityka_Bezpieczenstwa_i_RODO_2026.pdf"
+    write_pdf(
+        output_path=rodo_path,
+        title="Polityka Bezpieczeństwa Informacji i RODO 2026",
+        author="CloudCraft / NovaCloud Security Compliance",
+        doc_header="CloudCraft Security | Polityka Bezpieczeństwa i RODO 2026",
+        pages=build_rodo_security_pages(),
+    )
+
+    return [cennik_path, regulamin_path, rodo_path]
 
 
 if __name__ == "__main__":

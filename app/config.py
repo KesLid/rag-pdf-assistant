@@ -42,7 +42,7 @@ class Settings:
     data_dir: str = "data"
     sample_docs_dir: str = "sample_docs"
     auto_load_samples: bool = True
-    app_version: str = "1.0.0"
+    app_version: str = "1.1.0"
 
     @property
     def max_upload_bytes(self) -> int:

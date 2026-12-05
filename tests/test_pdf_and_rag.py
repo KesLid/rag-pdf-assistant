@@ -23,14 +23,17 @@ from scripts.generate_sample_pdfs import PageBlock, write_pdf
 SAMPLE_DOCS_DIR = PROJECT_ROOT / "sample_docs"
 CENNIK_PDF = SAMPLE_DOCS_DIR / "Cennik_Uslug_IT_2026.pdf"
 REGULAMIN_PDF = SAMPLE_DOCS_DIR / "Regulamin_i_Procedury_Firmowe.pdf"
+RODO_PDF = SAMPLE_DOCS_DIR / "Polityka_Bezpieczenstwa_i_RODO_2026.pdf"
 
 
 def test_sample_pdfs_exist_and_have_pdf_magic() -> None:
     assert CENNIK_PDF.exists(), "Brak przykładowego pliku Cennik_Uslug_IT_2026.pdf"
     assert REGULAMIN_PDF.exists(), "Brak przykładowego pliku Regulamin_i_Procedury_Firmowe.pdf"
+    assert RODO_PDF.exists(), "Brak przykładowego pliku Polityka_Bezpieczenstwa_i_RODO_2026.pdf"
 
     assert is_valid_pdf_magic(CENNIK_PDF.read_bytes())
     assert is_valid_pdf_magic(REGULAMIN_PDF.read_bytes())
+    assert is_valid_pdf_magic(RODO_PDF.read_bytes())
     assert not is_valid_pdf_magic(b"NOT A PDF")
     assert not is_valid_pdf_magic(b"")
 
@@ -39,12 +42,13 @@ def test_extract_pages_preserves_exact_1_indexed_page_numbers() -> None:
     cennik_total, cennik_pages = extract_pages(CENNIK_PDF.read_bytes())
     assert cennik_total == 3
     assert [pnum for pnum, _ in cennik_pages] == [1, 2, 3]
-    assert "Pakiet Enterprise" in cennik_pages[0][1]
-    assert "14 900 PLN" in cennik_pages[0][1]
-    assert "Migracja" in cennik_pages[1][1]
-    assert "15%" in cennik_pages[2][1]
-    assert "14 dni" in cennik_pages[2][1]
-    assert "VAT" in cennik_pages[2][1]
+    cennik_flat = [" ".join(text.split()) for _, text in cennik_pages]
+    assert "Pakiet Enterprise" in cennik_flat[0]
+    assert "14 900 PLN" in cennik_flat[0]
+    assert "Migracja" in cennik_flat[1]
+    assert "15%" in cennik_flat[2]
+    assert "14 dni" in cennik_flat[2]
+    assert "VAT" in cennik_flat[2]
 
     reg_total, reg_pages = extract_pages(REGULAMIN_PDF.read_bytes())
     assert reg_total == 4
@@ -54,6 +58,18 @@ def test_extract_pages_preserves_exact_1_indexed_page_numbers() -> None:
     assert "2 godzin" in reg_flat[1]
     assert "zwrot" in reg_flat[2].lower()
     assert "8:00" in reg_flat[3] and "18:00" in reg_flat[3]
+
+    rodo_total, rodo_pages = extract_pages(RODO_PDF.read_bytes())
+    assert rodo_total == 3
+    assert [pnum for pnum, _ in rodo_pages] == [1, 2, 3]
+    rodo_flat = [" ".join(text.split()) for _, text in rodo_pages]
+    assert "iod@cloudcraft.pl" in rodo_flat[0]
+    assert "5 lat" in rodo_flat[0]
+    assert "AES-256" in rodo_flat[1]
+    assert "TLS 1.3" in rodo_flat[1]
+    assert "6 godzin" in rodo_flat[1]
+    assert "72 godzin" in rodo_flat[2]
+    assert "14 dni" in rodo_flat[2]
 
 
 def test_extract_pages_rejects_invalid_and_empty_inputs() -> None:
@@ -133,7 +149,12 @@ def sample_chunks() -> list[ChunkRecord]:
         document_id="sample-regulamin",
         filename=REGULAMIN_PDF.name,
     )
-    return cennik_chunks + regulamin_chunks
+    _, rodo_chunks = process_pdf(
+        RODO_PDF.read_bytes(),
+        document_id="sample-rodo",
+        filename=RODO_PDF.name,
+    )
+    return cennik_chunks + regulamin_chunks + rodo_chunks
 
 
 @pytest.mark.parametrize(
@@ -173,6 +194,21 @@ def sample_chunks() -> list[ChunkRecord]:
             "W jakich godzinach działa wsparcie techniczne?",
             "Regulamin_i_Procedury_Firmowe.pdf",
             4,
+        ),
+        (
+            "Jaki jest adres e-mail Inspektora Ochrony Danych IOD i okres retencji logów?",
+            "Polityka_Bezpieczenstwa_i_RODO_2026.pdf",
+            1,
+        ),
+        (
+            "Jakie standardy szyfrowania AES-256 i TLS oraz jak często wykonywane są kopie zapasowe?",
+            "Polityka_Bezpieczenstwa_i_RODO_2026.pdf",
+            2,
+        ),
+        (
+            "W jakim czasie zgłasza się naruszenie RODO do Prezesa UODO i jak często odbywają się testy penetracyjne?",
+            "Polityka_Bezpieczenstwa_i_RODO_2026.pdf",
+            3,
         ),
     ],
 )
