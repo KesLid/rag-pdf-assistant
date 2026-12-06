@@ -128,6 +128,23 @@
       <symbol id="icon-activity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
         <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
       </symbol>
+      <symbol id="icon-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="8"/>
+        <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+      </symbol>
+      <symbol id="icon-bar-chart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="18" y1="20" x2="18" y2="10"/>
+        <line x1="12" y1="20" x2="12" y2="4"/>
+        <line x1="6" y1="20" x2="6" y2="14"/>
+      </symbol>
+      <symbol id="icon-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="23 4 23 10 17 10"/>
+        <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+      </symbol>
+      <symbol id="icon-corner-down-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="15 10 20 15 15 20"/>
+        <path d="M4 4v7a4 4 0 0 0 4 4h12"/>
+      </symbol>
     </defs>
   </svg>
 
@@ -181,6 +198,19 @@
             <div class="rate-progress-fill" id="header-rate-fill" style="width: 100%;"></div>
           </div>
         </div>
+
+        <!-- RAG Session Analytics Modal Trigger -->
+        <button
+          type="button"
+          id="analytics-btn"
+          class="btn btn-secondary btn-header-analytics"
+          aria-controls="analytics-modal"
+          aria-expanded="false"
+          title="Otwórz statystyki sesji RAG"
+        >
+          <svg class="icon icon-sm" aria-hidden="true"><use href="#icon-bar-chart"></use></svg>
+          <span>Statystyki</span>
+        </button>
 
         <!-- Export Conversation (.md) -->
         <button
@@ -285,6 +315,36 @@
               <svg class="icon icon-sm" aria-hidden="true"><use href="#icon-folder"></use></svg>
               <span>Załaduj przykładowe PDF</span>
             </button>
+          </section>
+
+          <!-- Instant Full-Text Phrase Search -->
+          <section class="sidebar-section doc-search-section" aria-label="Szukaj w dokumentach">
+            <label for="doc-search-input" class="field-label">Szukaj w dokumentach</label>
+            <div class="doc-search-box">
+              <svg class="icon icon-sm doc-search-icon" aria-hidden="true"><use href="#icon-search"></use></svg>
+              <input
+                type="search"
+                id="doc-search-input"
+                class="doc-search-input"
+                maxlength="200"
+                placeholder="Wpisz frazę (np. AES-256, 15%, UODO)…"
+                autocomplete="off"
+                spellcheck="false"
+              >
+              <button
+                type="button"
+                id="doc-search-clear"
+                class="doc-search-clear"
+                aria-label="Wyczyść wyszukiwanie"
+                hidden
+              >
+                <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-close"></use></svg>
+              </button>
+            </div>
+            <div class="doc-search-meta mono-num" id="doc-search-meta" aria-live="polite" hidden></div>
+            <div class="doc-search-results" id="doc-search-results" aria-live="polite" hidden>
+              <!-- Populated safely via DOM methods in app.js -->
+            </div>
           </section>
 
           <!-- Indexed Documents List -->
@@ -716,6 +776,87 @@
             <span>Następna</span>
             <svg class="icon icon-sm" aria-hidden="true"><use href="#icon-arrow-right"></use></svg>
           </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- RAG Session Analytics Modal -->
+    <div
+      class="page-modal-backdrop"
+      id="analytics-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="analytics-modal-title"
+      hidden
+    >
+      <div class="page-modal-dialog analytics-modal-dialog">
+        <div class="page-modal-header">
+          <div class="analytics-modal-heading">
+            <h2 class="page-modal-title" id="analytics-modal-title">Statystyki sesji RAG</h2>
+            <p class="analytics-modal-subtitle mono-num" id="analytics-subtitle">Czas pracy sesji: 0 s · Wyszukiwania fraz: 0</p>
+          </div>
+          <div class="analytics-header-actions">
+            <button
+              type="button"
+              id="analytics-refresh-btn"
+              class="btn btn-secondary btn-sm"
+              title="Odśwież statystyki"
+            >
+              <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-refresh"></use></svg>
+              <span>Odśwież</span>
+            </button>
+            <button
+              type="button"
+              id="analytics-modal-close"
+              class="icon-btn"
+              aria-label="Zamknij panel statystyk"
+            >
+              <svg class="icon" aria-hidden="true"><use href="#icon-close"></use></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="page-modal-body analytics-modal-body">
+          <div class="kpi-grid" aria-label="Kluczowe wskaźniki RAG">
+            <div class="kpi-card">
+              <span class="kpi-label">Zapytania AI</span>
+              <span class="kpi-value mono-num" id="kpi-total-queries">0</span>
+              <span class="kpi-sub mono-num" id="kpi-grounded-sub">0 potwierdzonych · 0 bez źródeł</span>
+            </div>
+
+            <div class="kpi-card kpi-card-emerald">
+              <span class="kpi-label">Skuteczność źródeł</span>
+              <span class="kpi-value mono-num" id="kpi-grounding-rate">0%</span>
+              <span class="kpi-sub">odpowiedzi opartych na PDF</span>
+            </div>
+
+            <div class="kpi-card">
+              <span class="kpi-label">Śr. czas odpowiedzi</span>
+              <span class="kpi-value mono-num" id="kpi-avg-latency">0 ms</span>
+              <span class="kpi-sub mono-num" id="kpi-search-queries">Wyszukiwania fraz: 0</span>
+            </div>
+
+            <div class="kpi-card kpi-card-amber">
+              <span class="kpi-label">Blokady limitu 429</span>
+              <span class="kpi-value mono-num" id="kpi-rate-limited">0</span>
+              <span class="kpi-sub">ochrona przed przeciążeniem</span>
+            </div>
+          </div>
+
+          <section class="analytics-section" aria-label="Najczęściej cytowane dokumenty">
+            <h3 class="drawer-section-title">Najczęściej cytowane dokumenty</h3>
+            <div class="bar-chart-list" id="analytics-top-docs">
+              <!-- Populated safely via DOM API in app.js -->
+            </div>
+            <p class="analytics-empty-note" id="analytics-docs-empty">
+              Brak zarejestrowanych cytowań w bieżącej sesji. Zadaj pierwsze pytanie, aby zobaczyć rozkład źródeł.
+            </p>
+          </section>
+
+          <div class="privacy-note">
+            <svg class="icon icon-sm" aria-hidden="true"><use href="#icon-shield"></use></svg>
+            <p>Statystyki przechowują wyłącznie zagregowane liczniki w pamięci — zero danych osobowych (PII), treści pytań ani kluczy API.</p>
+          </div>
         </div>
       </div>
     </div>

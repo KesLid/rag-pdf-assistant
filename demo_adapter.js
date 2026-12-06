@@ -919,6 +919,269 @@
     };
   }
 
+  /* ==========================================================================
+     v1.2.0: Confidence Calibration, Contextual Follow-Ups & Phrase Search
+     ========================================================================== */
+
+  function computeConfidence(question, hits) {
+    if (!hits || !hits.length) {
+      return { score: 0.0, level: 'none' };
+    }
+    const topScore = Math.max(0, Math.min(1, Number(hits[0].score) || 0));
+    const queryStems = Array.from(new Set(tokenizeContentWords(question)));
+    const combinedText = hits
+      .map(function (h) {
+        return (h.chunk && h.chunk.text) || h.excerpt || '';
+      })
+      .join('\n');
+    const hitStems = new Set(tokenizeContentWords(combinedText));
+
+    let covered = 0;
+    queryStems.forEach(function (s) {
+      if (hitStems.has(s)) covered += 1;
+    });
+    const coverage = queryStems.length > 0 ? covered / queryStems.length : topScore;
+    const multiSupport = hits.length >= 2 ? 1.0 : 0.55;
+
+    const raw = Math.max(0, Math.min(0.99, 0.55 * topScore + 0.30 * coverage + 0.15 * multiSupport));
+    const score = Number(raw.toFixed(2));
+    const level = score >= 0.72 ? 'high' : score >= 0.45 ? 'medium' : 'low';
+    return { score: score, level: level };
+  }
+
+  function generateFollowupQuestions(question, hits) {
+    const qFold = foldPolish(question);
+    const qStems = new Set(tokenizeContentWords(question));
+
+    function isTooSimilar(candidate) {
+      const candFold = foldPolish(candidate);
+      if (candFold === qFold) return true;
+      const candStems = tokenizeContentWords(candidate);
+      if (!candStems.length || !qStems.size) return false;
+      let shared = 0;
+      candStems.forEach(function (s) {
+        if (qStems.has(s)) shared += 1;
+      });
+      return shared / Math.max(1, candStems.length) >= 0.62;
+    }
+
+    const candidates = [];
+    const orderedCitedFiles = [];
+    (hits || []).forEach(function (h) {
+      const fname = (h.chunk && h.chunk.filename) || '';
+      if (fname && orderedCitedFiles.indexOf(fname) === -1) {
+        orderedCitedFiles.push(fname);
+      }
+    });
+
+    if (!hits || !hits.length) {
+      candidates.push(
+        'Ile kosztuje pakiet Enterprise i jaki ma SLA?',
+        'Jakie standardy szyfrowania obowiązują i w jakim czasie zgłasza się naruszenie RODO do UODO?',
+        'Jakie są zasady pracy zdalnej i zgłaszania incydentów bezpieczeństwa?'
+      );
+    } else {
+      orderedCitedFiles.forEach(function (fname) {
+        if (fname === 'Cennik_Uslug_IT_2026.pdf') {
+          candidates.push(
+            'Czy przysługuje rabat przy płatności rocznej lub umowie 24-miesięcznej?',
+            'Ile kosztuje migracja do chmury i audyt gotowości chmurowej?',
+            'Jaki jest termin płatności faktur i stawka podatku VAT?',
+            'Jakie są stawki godzinowe za prace dodatkowe poza pakietem?'
+          );
+        } else if (fname === 'Regulamin_i_Procedury_Firmowe.pdf') {
+          candidates.push(
+            'Jakie są zasady pracy zdalnej i godziny rdzeniowe (core hours)?',
+            'W jakim czasie i jakimi kanałami zgłasza się incydent bezpieczeństwa?',
+            'Jak wygląda procedura zwrotu wydatków służbowych i limity delegacji?',
+            'W jakich godzinach działa wsparcie techniczne i ile trwa gwarancja?'
+          );
+        } else if (fname === 'Polityka_Bezpieczenstwa_i_RODO_2026.pdf') {
+          candidates.push(
+            'Jak często wykonywane są automatyczne kopie zapasowe (backupy) i w jakich regionach UE?',
+            'Jaki jest adres e-mail Inspektora Ochrony Danych (IOD) i okres retencji logów?',
+            'W jakim terminie realizowane są wnioski RODO o dostęp lub usunięcie danych?',
+            'Jak często przeprowadzane są audyty bezpieczeństwa i testy penetracyjne?'
+          );
+        } else if (fname) {
+          candidates.push(
+            'Jakie są najważniejsze wymagania lub terminy w dokumencie ' + fname + '?',
+            'Podsumuj kluczowe postanowienia dokumentu ' + fname + '.'
+          );
+        }
+      });
+    }
+
+    const picked = [];
+    const seen = new Set();
+    for (let i = 0; i < candidates.length && picked.length < 3; i += 1) {
+      const c = candidates[i];
+      if (!seen.has(c) && !isTooSimilar(c)) {
+        seen.add(c);
+        picked.push(c);
+      }
+    }
+    return picked;
+  }
+
+  function buildCenteredSnippet(pageText, firstMatchIdx, matchLen, maxLen) {
+    const targetLen = maxLen || 180;
+    const flat = String(pageText || '').replace(/\s+/g, ' ').trim();
+    if (flat.length <= targetLen) return flat;
+
+    const half = Math.floor((targetLen - matchLen) / 2);
+    let start = Math.max(0, firstMatchIdx - half);
+    let end = Math.min(flat.length, start + targetLen);
+    if (end - start < targetLen) {
+      start = Math.max(0, end - targetLen);
+    }
+
+    if (start > 0) {
+      const nextSpace = flat.indexOf(' ', start);
+      if (nextSpace !== -1 && nextSpace < firstMatchIdx) {
+        start = nextSpace + 1;
+      }
+    }
+    if (end < flat.length) {
+      const prevSpace = flat.lastIndexOf(' ', end);
+      if (prevSpace > firstMatchIdx + matchLen) {
+        end = prevSpace;
+      }
+    }
+
+    const prefix = start > 0 ? '...' : '';
+    const suffix = end < flat.length ? '...' : '';
+    return prefix + flat.slice(start, end).trim() + suffix;
+  }
+
+  function searchPhraseAcrossPages(query, documentIds, limit) {
+    const foldedQuery = foldPolish(query).trim();
+    if (foldedQuery.length < 2) {
+      return { totalMatches: 0, results: [] };
+    }
+
+    const allowedIds = Array.isArray(documentIds) ? new Set(documentIds) : null;
+    const hits = [];
+    let totalMatches = 0;
+
+    store.documents.forEach(function (doc) {
+      if (allowedIds && !allowedIds.has(doc.id)) return;
+      const pages = store.pagesByDocId[doc.id] || [];
+      pages.forEach(function (pageText, pageIdx) {
+        const flatPage = String(pageText || '').replace(/\s+/g, ' ').trim();
+        const foldedPage = foldPolish(flatPage);
+        let count = 0;
+        let firstIdx = -1;
+        let cursor = 0;
+        let foundIdx = foldedPage.indexOf(foldedQuery, cursor);
+
+        while (foundIdx !== -1) {
+          if (firstIdx === -1) firstIdx = foundIdx;
+          count += 1;
+          cursor = foundIdx + foldedQuery.length;
+          foundIdx = foldedPage.indexOf(foldedQuery, cursor);
+        }
+
+        if (count > 0) {
+          totalMatches += count;
+          hits.push({
+            document_id: doc.id,
+            filename: doc.filename,
+            page_number: pageIdx + 1,
+            match_count: count,
+            snippet: buildCenteredSnippet(flatPage, firstIdx, foldedQuery.length, 180),
+          });
+        }
+      });
+    });
+
+    hits.sort(function (a, b) {
+      if (b.match_count !== a.match_count) return b.match_count - a.match_count;
+      if (a.filename !== b.filename) return a.filename.localeCompare(b.filename);
+      return a.page_number - b.page_number;
+    });
+
+    const maxResults = Math.max(1, Math.min(50, parseInt(limit, 10) || 20));
+    return {
+      totalMatches: totalMatches,
+      results: hits.slice(0, maxResults),
+    };
+  }
+
+  /* ==========================================================================
+     v1.2.0: In-Memory Session Analytics (zero PII, zero API keys stored)
+     ========================================================================== */
+
+  const analytics = {
+    startedAtMs: Date.now(),
+    totalQueries: 0,
+    groundedQueries: 0,
+    ungroundedQueries: 0,
+    rateLimitedRequests: 0,
+    searchQueries: 0,
+    totalLatencyMs: 0.0,
+    citationsByDoc: Object.create(null),
+  };
+
+  function recordAskAnalytics(found, latencyMs, citations) {
+    analytics.totalQueries += 1;
+    if (found) {
+      analytics.groundedQueries += 1;
+    } else {
+      analytics.ungroundedQueries += 1;
+    }
+    analytics.totalLatencyMs += Number(latencyMs) || 0;
+    (citations || []).forEach(function (cit) {
+      if (cit && cit.filename) {
+        analytics.citationsByDoc[cit.filename] =
+          (analytics.citationsByDoc[cit.filename] || 0) + 1;
+      }
+    });
+  }
+
+  function snapshotAnalytics() {
+    const groundingRate =
+      analytics.totalQueries > 0
+        ? Number(((analytics.groundedQueries / analytics.totalQueries) * 100).toFixed(1))
+        : 0.0;
+    const avgLatency =
+      analytics.totalQueries > 0
+        ? Number((analytics.totalLatencyMs / analytics.totalQueries).toFixed(1))
+        : 0.0;
+
+    const topCited = Object.keys(analytics.citationsByDoc)
+      .map(function (fname) {
+        return {
+          filename: fname,
+          citations_count: analytics.citationsByDoc[fname],
+        };
+      })
+      .sort(function (a, b) {
+        if (b.citations_count !== a.citations_count) {
+          return b.citations_count - a.citations_count;
+        }
+        return a.filename.localeCompare(b.filename);
+      });
+
+    return {
+      total_queries: analytics.totalQueries,
+      grounded_queries: analytics.groundedQueries,
+      ungrounded_queries: analytics.ungroundedQueries,
+      grounding_rate_pct: groundingRate,
+      rate_limited_requests: analytics.rateLimitedRequests,
+      search_queries: analytics.searchQueries,
+      avg_latency_ms: avgLatency,
+      top_cited_documents: topCited,
+      uptime_seconds: Math.max(0, Math.floor((Date.now() - analytics.startedAtMs) / 1000)),
+    };
+  }
+
+  function nowMsPerf() {
+    return typeof performance !== 'undefined' && typeof performance.now === 'function'
+      ? performance.now()
+      : Date.now();
+  }
+
   function getHeaderCaseInsensitive(headers, name) {
     if (!headers) return '';
     const target = name.toLowerCase();
@@ -942,7 +1205,46 @@
         status: 'ok',
         mode: 'demo',
         documents_count: store.documents.length,
-        version: '1.1.0',
+        version: '1.2.0',
+      });
+    }
+
+    // GET /api/analytics
+    if (upperMethod === 'GET' && cleanPath === '/api/analytics') {
+      return makeResponse(200, snapshotAnalytics());
+    }
+
+    // POST /api/search
+    if (upperMethod === 'POST' && cleanPath === '/api/search') {
+      const searchStart = nowMsPerf();
+      let payload = body;
+      if (typeof body === 'string') {
+        try {
+          payload = JSON.parse(body);
+        } catch (_err) {
+          return makeResponse(400, { detail: 'Nieprawidłowy format JSON żądania.' });
+        }
+      }
+
+      const query = String((payload && payload.query) || '').trim();
+      if (query.length < 2 || query.length > 200) {
+        return makeResponse(422, { detail: 'Fraza wyszukiwania musi mieć od 2 do 200 znaków.' });
+      }
+
+      const limit = Math.max(1, Math.min(50, parseInt(payload && payload.limit, 10) || 20));
+      const documentIds = Array.isArray(payload && payload.document_ids)
+        ? Array.from(new Set(payload.document_ids))
+        : null;
+
+      const found = searchPhraseAcrossPages(query, documentIds, limit);
+      const searchLatency = Number(Math.max(0.1, nowMsPerf() - searchStart).toFixed(1));
+      analytics.searchQueries += 1;
+
+      return makeResponse(200, {
+        query: query,
+        total_matches: found.totalMatches,
+        latency_ms: searchLatency,
+        results: found.results,
       });
     }
 
@@ -981,6 +1283,7 @@
     if (upperMethod === 'POST' && cleanPath === '/api/documents/upload') {
       const rlCheck = consumeRateLimit();
       if (!rlCheck.allowed) {
+        analytics.rateLimitedRequests += 1;
         return makeResponse(
           429,
           {
@@ -1096,10 +1399,7 @@
 
     // POST /api/ask
     if (upperMethod === 'POST' && cleanPath === '/api/ask') {
-      const startTime =
-        typeof performance !== 'undefined' && typeof performance.now === 'function'
-          ? performance.now()
-          : Date.now();
+      const startTime = nowMsPerf();
 
       const providerHeader = getHeaderCaseInsensitive(headers, 'X-LLM-Provider').toLowerCase();
       if (providerHeader === 'gemini' || providerHeader === 'openai') {
@@ -1112,6 +1412,7 @@
 
       const rlCheck = consumeRateLimit();
       if (!rlCheck.allowed) {
+        analytics.rateLimitedRequests += 1;
         return makeResponse(
           429,
           {
@@ -1166,11 +1467,10 @@
         };
       });
 
-      const endTime =
-        typeof performance !== 'undefined' && typeof performance.now === 'function'
-          ? performance.now()
-          : Date.now();
-      const latencyMs = Number(Math.max(0.1, endTime - startTime).toFixed(1));
+      const confidence = computeConfidence(question, hits);
+      const followups = generateFollowupQuestions(question, hits);
+      const latencyMs = Number(Math.max(0.1, nowMsPerf() - startTime).toFixed(1));
+      recordAskAnalytics(synthesis.found_in_documents, latencyMs, citations);
 
       return makeResponse(
         200,
@@ -1183,6 +1483,9 @@
           rate_limit: rlCheck.rateLimit,
           latency_ms: latencyMs,
           searched_chunks: candidateCount,
+          confidence_score: confidence.score,
+          confidence_level: confidence.level,
+          suggested_followups: followups,
         },
         {
           'X-RateLimit-Limit': rlCheck.rateLimit.limit_per_minute,

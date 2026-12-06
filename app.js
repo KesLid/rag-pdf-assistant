@@ -47,6 +47,9 @@
       totalPages: 1,
       highlightTerms: [],
     },
+    analyticsOpen: false,
+    searchDebounceId: null,
+    lastSearchQuery: '',
   };
 
   /** Cached DOM elements */
@@ -60,6 +63,7 @@
     headerRateBadge: document.getElementById('header-rate-badge'),
     headerRateText: document.getElementById('header-rate-text'),
     headerRateFill: document.getElementById('header-rate-fill'),
+    analyticsBtn: document.getElementById('analytics-btn'),
     exportMdBtn: document.getElementById('export-md-btn'),
     themeToggleBtn: document.getElementById('theme-toggle-btn'),
     apiSettingsToggle: document.getElementById('api-settings-toggle'),
@@ -73,6 +77,10 @@
     uploadProgress: document.getElementById('upload-progress'),
     uploadProgressLabel: document.getElementById('upload-progress-label'),
     loadSamplesBtn: document.getElementById('load-samples-btn'),
+    docSearchInput: document.getElementById('doc-search-input'),
+    docSearchClear: document.getElementById('doc-search-clear'),
+    docSearchMeta: document.getElementById('doc-search-meta'),
+    docSearchResults: document.getElementById('doc-search-results'),
     docsScopeSummary: document.getElementById('docs-scope-summary'),
     toggleAllDocsBtn: document.getElementById('toggle-all-docs-btn'),
     documentsList: document.getElementById('documents-list'),
@@ -143,6 +151,20 @@
     pageModalPrev: document.getElementById('page-modal-prev'),
     pageModalNext: document.getElementById('page-modal-next'),
     pageModalFooterCounter: document.getElementById('page-modal-footer-counter'),
+
+    // RAG Session Analytics Modal
+    analyticsModal: document.getElementById('analytics-modal'),
+    analyticsSubtitle: document.getElementById('analytics-subtitle'),
+    analyticsRefreshBtn: document.getElementById('analytics-refresh-btn'),
+    analyticsModalClose: document.getElementById('analytics-modal-close'),
+    kpiTotalQueries: document.getElementById('kpi-total-queries'),
+    kpiGroundedSub: document.getElementById('kpi-grounded-sub'),
+    kpiGroundingRate: document.getElementById('kpi-grounding-rate'),
+    kpiAvgLatency: document.getElementById('kpi-avg-latency'),
+    kpiSearchQueries: document.getElementById('kpi-search-queries'),
+    kpiRateLimited: document.getElementById('kpi-rate-limited'),
+    analyticsTopDocs: document.getElementById('analytics-top-docs'),
+    analyticsDocsEmpty: document.getElementById('analytics-docs-empty'),
 
     // Toasts
     toastStack: document.getElementById('toast-stack'),
@@ -754,6 +776,9 @@
         }
         renderDocuments();
         updateSendControls();
+        if (state.lastSearchQuery.length >= 2) {
+          runDocumentSearch(state.lastSearchQuery);
+        }
       });
       checkboxWrap.appendChild(checkbox);
 
@@ -1303,6 +1328,21 @@
       badges.appendChild(metricsBadge);
     }
 
+    const confLevel = String(data.confidence_level || '').toLowerCase();
+    if (confLevel === 'high' || confLevel === 'medium' || confLevel === 'low') {
+      const confBadge = document.createElement('span');
+      confBadge.className = 'confidence-badge mono-num level-' + confLevel;
+      const confLabelMap = {
+        high: 'Wysoka pewność',
+        medium: 'Średnia pewność',
+        low: 'Niska pewność',
+      };
+      const confPct = Math.round(Math.max(0, Math.min(1, Number(data.confidence_score) || 0)) * 100);
+      confBadge.title = 'Kalibrowany wskaźnik pewności odpowiedzi na podstawie trafności cytatów';
+      confBadge.textContent = confLabelMap[confLevel] + ' · ' + confPct + '%';
+      badges.appendChild(confBadge);
+    }
+
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button';
     copyBtn.className = 'answer-copy-btn';
@@ -1376,6 +1416,46 @@
       card.appendChild(citationsSection);
     }
 
+    // Contextual Follow-Up Suggestions ("Zapytaj dalej:")
+    const followups = Array.isArray(data.suggested_followups)
+      ? data.suggested_followups.filter(function (q) {
+          return typeof q === 'string' && q.trim().length > 0;
+        })
+      : [];
+    if (followups.length > 0) {
+      const followupsSection = document.createElement('section');
+      followupsSection.className = 'followups-section';
+      followupsSection.setAttribute('aria-label', 'Proponowane pytania uzupełniające');
+
+      const followupsLabel = document.createElement('span');
+      followupsLabel.className = 'followups-label';
+      followupsLabel.textContent = 'Zapytaj dalej:';
+      followupsSection.appendChild(followupsLabel);
+
+      const followupsList = document.createElement('div');
+      followupsList.className = 'followups-list';
+      const disableNow = state.isSending || isRateLocked();
+
+      followups.slice(0, 3).forEach(function (qText) {
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        pill.className = 'followup-pill';
+        pill.disabled = disableNow;
+        pill.appendChild(createIcon('icon-corner-down-right', 'icon-xs'));
+        const span = document.createElement('span');
+        span.textContent = qText;
+        pill.appendChild(span);
+        pill.addEventListener('click', function () {
+          if (pill.disabled) return;
+          submitQuestion(qText);
+        });
+        followupsList.appendChild(pill);
+      });
+
+      followupsSection.appendChild(followupsList);
+      card.appendChild(followupsSection);
+    }
+
     scrollToBottom();
   }
 
@@ -1427,9 +1507,13 @@
       els.sendBtnLabel.textContent = 'Wyślij';
     }
 
-    // Disable sample prompt cards while locked or sending
+    // Disable sample prompt cards & follow-up suggestion pills while locked or sending
     const promptBtns = els.samplePromptsGrid.querySelectorAll('.prompt-card');
     promptBtns.forEach(function (btn) {
+      btn.disabled = locked || state.isSending;
+    });
+    const followupBtns = els.messagesFeed.querySelectorAll('.followup-pill');
+    followupBtns.forEach(function (btn) {
       btn.disabled = locked || state.isSending;
     });
   }
@@ -1935,6 +2019,7 @@
     if (!docId) return;
     closeApiDrawer();
     closeMobileSidebar();
+    closeAnalyticsModal();
 
     const docObj = state.documents.find(function (d) {
       return d.id === docId;
@@ -1956,6 +2041,348 @@
     if (!state.inspector.isOpen) return;
     state.inspector.isOpen = false;
     els.pageModal.hidden = true;
+  }
+
+  /* ==========================================================================
+     v1.2.0: Instant Full-Text Phrase Search in Sidebar (POST /api/search)
+     ========================================================================== */
+
+  /**
+   * Highlights exact Polish-diacritic-insensitive substring occurrences inside a snippet
+   * using strictly createTextNode and createElement('mark').
+   */
+  function appendHighlightedPhrase(container, snippetText, phrase) {
+    const raw = String(snippetText || '');
+    const foldedRaw = foldPolishForHighlight(raw);
+    const foldedPhrase = foldPolishForHighlight(phrase).trim();
+
+    if (!foldedPhrase || foldedPhrase.length < 2) {
+      container.appendChild(document.createTextNode(raw));
+      return;
+    }
+
+    let cursor = 0;
+    let idx = foldedRaw.indexOf(foldedPhrase, cursor);
+    while (idx !== -1) {
+      if (idx > cursor) {
+        container.appendChild(document.createTextNode(raw.slice(cursor, idx)));
+      }
+      const mark = document.createElement('mark');
+      mark.className = 'inspector-mark';
+      mark.textContent = raw.slice(idx, idx + foldedPhrase.length);
+      container.appendChild(mark);
+      cursor = idx + foldedPhrase.length;
+      idx = foldedRaw.indexOf(foldedPhrase, cursor);
+    }
+
+    if (cursor < raw.length) {
+      container.appendChild(document.createTextNode(raw.slice(cursor)));
+    }
+  }
+
+  function clearDocumentSearch(resetInput) {
+    if (state.searchDebounceId) {
+      window.clearTimeout(state.searchDebounceId);
+      state.searchDebounceId = null;
+    }
+    state.lastSearchQuery = '';
+    if (resetInput && els.docSearchInput) {
+      els.docSearchInput.value = '';
+    }
+    if (els.docSearchClear) {
+      els.docSearchClear.hidden = !(els.docSearchInput && els.docSearchInput.value.length > 0);
+    }
+    if (els.docSearchMeta) {
+      els.docSearchMeta.hidden = true;
+      els.docSearchMeta.textContent = '';
+    }
+    if (els.docSearchResults) {
+      els.docSearchResults.hidden = true;
+      els.docSearchResults.replaceChildren();
+    }
+  }
+
+  async function runDocumentSearch(rawQuery) {
+    const query = String(rawQuery || '').trim();
+    if (els.docSearchClear) {
+      els.docSearchClear.hidden = !(els.docSearchInput && els.docSearchInput.value.length > 0);
+    }
+    if (query.length < 2) {
+      clearDocumentSearch(false);
+      return;
+    }
+
+    state.lastSearchQuery = query;
+
+    if (state.documents.length === 0 || state.selectedDocIds.size === 0) {
+      els.docSearchMeta.hidden = false;
+      els.docSearchMeta.textContent = 'Zaznacz przynajmniej jeden dokument, aby wyszukać.';
+      els.docSearchResults.hidden = true;
+      els.docSearchResults.replaceChildren();
+      return;
+    }
+
+    els.docSearchMeta.hidden = false;
+    els.docSearchMeta.textContent = 'Szukanie…';
+
+    try {
+      const response = await apiFetch('/api/search', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          query: query,
+          document_ids: getEffectiveDocumentIds(),
+          limit: 20,
+        }),
+      });
+      const data = await parseJsonSafe(response);
+
+      // Ignore stale responses if user kept typing
+      if (state.lastSearchQuery !== query) return;
+
+      if (!response.ok || !data) {
+        els.docSearchMeta.textContent = extractErrorDetail(data, 'Błąd wyszukiwania fraz.');
+        els.docSearchResults.hidden = true;
+        els.docSearchResults.replaceChildren();
+        return;
+      }
+
+      const results = Array.isArray(data.results) ? data.results : [];
+      const totalMatches = Number(data.total_matches) || 0;
+      const latency =
+        typeof data.latency_ms === 'number'
+          ? data.latency_ms < 10
+            ? data.latency_ms.toFixed(1).replace('.', ',')
+            : String(Math.round(data.latency_ms))
+          : '0';
+
+      els.docSearchResults.replaceChildren();
+
+      if (results.length === 0) {
+        els.docSearchMeta.textContent =
+          'Brak trafień dla „' + query + '” · ' + latency + ' ms';
+        els.docSearchResults.hidden = true;
+        return;
+      }
+
+      const pagesWord = results.length === 1 ? 'stronie' : 'stronach';
+      els.docSearchMeta.textContent =
+        'Znaleziono ' +
+        totalMatches +
+        ' trafień na ' +
+        results.length +
+        ' ' +
+        pagesWord +
+        ' · ' +
+        latency +
+        ' ms';
+
+      results.forEach(function (hit) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'search-hit-card';
+        btn.title = 'Otwórz stronę ' + hit.page_number + ' w podglądzie dokumentu';
+
+        const top = document.createElement('div');
+        top.className = 'search-hit-top';
+
+        const fileSpan = document.createElement('span');
+        fileSpan.className = 'search-hit-file';
+        fileSpan.textContent = hit.filename || 'Dokument PDF';
+
+        const badgeRow = document.createElement('span');
+        badgeRow.className = 'search-hit-badges';
+
+        const pageBadge = document.createElement('span');
+        pageBadge.className = 'meta-badge meta-badge-pages mono-num';
+        pageBadge.textContent = 'Strona ' + (hit.page_number || 1);
+
+        const countBadge = document.createElement('span');
+        countBadge.className = 'meta-badge mono-num';
+        countBadge.textContent = (hit.match_count || 1) + ' traf.';
+
+        badgeRow.appendChild(pageBadge);
+        badgeRow.appendChild(countBadge);
+        top.appendChild(fileSpan);
+        top.appendChild(badgeRow);
+
+        const snippetP = document.createElement('p');
+        snippetP.className = 'search-hit-snippet';
+        appendHighlightedPhrase(snippetP, hit.snippet || '', query);
+
+        btn.appendChild(top);
+        btn.appendChild(snippetP);
+
+        btn.addEventListener('click', function () {
+          closeMobileSidebar();
+          openPageInspector(hit.document_id, hit.page_number || 1, hit.filename, query);
+        });
+
+        els.docSearchResults.appendChild(btn);
+      });
+
+      els.docSearchResults.hidden = false;
+    } catch (_err) {
+      if (state.lastSearchQuery !== query) return;
+      els.docSearchMeta.textContent = 'Błąd połączenia podczas wyszukiwania.';
+      els.docSearchResults.hidden = true;
+    }
+  }
+
+  function scheduleDocumentSearch(rawValue) {
+    if (els.docSearchClear) {
+      els.docSearchClear.hidden = !rawValue || rawValue.length === 0;
+    }
+    if (state.searchDebounceId) {
+      window.clearTimeout(state.searchDebounceId);
+      state.searchDebounceId = null;
+    }
+    const trimmed = String(rawValue || '').trim();
+    if (trimmed.length < 2) {
+      clearDocumentSearch(false);
+      return;
+    }
+    state.searchDebounceId = window.setTimeout(function () {
+      runDocumentSearch(trimmed);
+    }, 240);
+  }
+
+  /* ==========================================================================
+     v1.2.0: RAG Session Analytics Modal (GET /api/analytics)
+     ========================================================================== */
+
+  function formatUptime(totalSeconds) {
+    const s = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+    if (s < 60) return s + ' s';
+    const mins = Math.floor(s / 60);
+    const remS = s % 60;
+    if (mins < 60) return mins + ' min ' + remS + ' s';
+    const hrs = Math.floor(mins / 60);
+    const remM = mins % 60;
+    return hrs + ' godz. ' + remM + ' min';
+  }
+
+  function renderAnalyticsData(data) {
+    if (!data || typeof data !== 'object') return;
+    const total = Number(data.total_queries) || 0;
+    const grounded = Number(data.grounded_queries) || 0;
+    const ungrounded = Number(data.ungrounded_queries) || 0;
+    const groundingPct = Number(data.grounding_rate_pct) || 0;
+    const rateLimited = Number(data.rate_limited_requests) || 0;
+    const searchQueries = Number(data.search_queries) || 0;
+    const avgLatency = Number(data.avg_latency_ms) || 0;
+    const uptime = Number(data.uptime_seconds) || 0;
+
+    els.analyticsSubtitle.textContent =
+      'Czas pracy sesji: ' + formatUptime(uptime) + ' · Wyszukiwania fraz: ' + searchQueries;
+
+    els.kpiTotalQueries.textContent = String(total);
+    els.kpiGroundedSub.textContent =
+      grounded + ' potwierdzonych · ' + ungrounded + ' bez źródeł';
+    els.kpiGroundingRate.textContent =
+      (Number.isInteger(groundingPct)
+        ? String(groundingPct)
+        : groundingPct.toFixed(1).replace('.', ',')) + '%';
+    els.kpiAvgLatency.textContent =
+      (avgLatency < 10 && avgLatency > 0
+        ? avgLatency.toFixed(1).replace('.', ',')
+        : String(Math.round(avgLatency))) + ' ms';
+    els.kpiSearchQueries.textContent = 'Wyszukiwania fraz: ' + searchQueries;
+    els.kpiRateLimited.textContent = String(rateLimited);
+
+    const topDocs = Array.isArray(data.top_cited_documents) ? data.top_cited_documents : [];
+    els.analyticsTopDocs.replaceChildren();
+
+    if (topDocs.length === 0) {
+      els.analyticsDocsEmpty.hidden = false;
+      return;
+    }
+
+    els.analyticsDocsEmpty.hidden = true;
+    const maxCount = Math.max(
+      1,
+      topDocs.reduce(function (acc, item) {
+        return Math.max(acc, Number(item.citations_count) || 0);
+      }, 0)
+    );
+
+    topDocs.forEach(function (item) {
+      const count = Number(item.citations_count) || 0;
+      const pct = Math.max(4, Math.round((count / maxCount) * 100));
+
+      const row = document.createElement('div');
+      row.className = 'bar-row';
+
+      const head = document.createElement('div');
+      head.className = 'bar-row-head';
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'bar-row-name';
+      nameEl.textContent = item.filename || 'Dokument PDF';
+
+      const countEl = document.createElement('span');
+      countEl.className = 'bar-row-count mono-num';
+      const labelWord = count === 1 ? 'cytowanie' : count < 5 ? 'cytowania' : 'cytowań';
+      countEl.textContent = count + ' ' + labelWord;
+
+      head.appendChild(nameEl);
+      head.appendChild(countEl);
+
+      const track = document.createElement('div');
+      track.className = 'bar-track';
+      const fill = document.createElement('div');
+      fill.className = 'bar-fill';
+      fill.style.width = pct + '%';
+      track.appendChild(fill);
+
+      row.appendChild(head);
+      row.appendChild(track);
+      els.analyticsTopDocs.appendChild(row);
+    });
+  }
+
+  async function loadAnalytics() {
+    if (els.analyticsRefreshBtn) els.analyticsRefreshBtn.disabled = true;
+    try {
+      const response = await apiFetch('/api/analytics', {
+        headers: { Accept: 'application/json' },
+      });
+      const data = await parseJsonSafe(response);
+      if (!response.ok || !data) {
+        showToast(extractErrorDetail(data, 'Nie udało się pobrać statystyk sesji.'), 'error');
+        return;
+      }
+      renderAnalyticsData(data);
+    } catch (_err) {
+      showToast('Błąd połączenia podczas pobierania statystyk.', 'error');
+    } finally {
+      if (els.analyticsRefreshBtn) els.analyticsRefreshBtn.disabled = false;
+    }
+  }
+
+  function openAnalyticsModal() {
+    closeApiDrawer();
+    closeMobileSidebar();
+    closePageInspector();
+    state.analyticsOpen = true;
+    els.analyticsModal.hidden = false;
+    if (els.analyticsBtn) {
+      els.analyticsBtn.setAttribute('aria-expanded', 'true');
+    }
+    loadAnalytics();
+    els.analyticsModalClose.focus();
+  }
+
+  function closeAnalyticsModal() {
+    if (!state.analyticsOpen) return;
+    state.analyticsOpen = false;
+    els.analyticsModal.hidden = true;
+    if (els.analyticsBtn) {
+      els.analyticsBtn.setAttribute('aria-expanded', 'false');
+    }
   }
 
   /* ==========================================================================
@@ -1999,11 +2426,53 @@
 
   function bindEvents() {
     // Header & drawers
+    if (els.analyticsBtn) {
+      els.analyticsBtn.addEventListener('click', openAnalyticsModal);
+    }
+    if (els.analyticsRefreshBtn) {
+      els.analyticsRefreshBtn.addEventListener('click', loadAnalytics);
+    }
+    if (els.analyticsModalClose) {
+      els.analyticsModalClose.addEventListener('click', closeAnalyticsModal);
+    }
+    if (els.analyticsModal) {
+      els.analyticsModal.addEventListener('click', function (event) {
+        if (event.target === els.analyticsModal) {
+          closeAnalyticsModal();
+        }
+      });
+    }
     if (els.themeToggleBtn) {
       els.themeToggleBtn.addEventListener('click', toggleTheme);
     }
     if (els.exportMdBtn) {
       els.exportMdBtn.addEventListener('click', exportConversationMarkdown);
+    }
+
+    // Sidebar phrase search
+    if (els.docSearchInput) {
+      els.docSearchInput.addEventListener('input', function () {
+        scheduleDocumentSearch(els.docSearchInput.value);
+      });
+      els.docSearchInput.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          if (state.searchDebounceId) {
+            window.clearTimeout(state.searchDebounceId);
+            state.searchDebounceId = null;
+          }
+          runDocumentSearch(els.docSearchInput.value);
+        } else if (event.key === 'Escape' && els.docSearchInput.value) {
+          event.stopPropagation();
+          clearDocumentSearch(true);
+        }
+      });
+    }
+    if (els.docSearchClear) {
+      els.docSearchClear.addEventListener('click', function () {
+        clearDocumentSearch(true);
+        if (els.docSearchInput) els.docSearchInput.focus();
+      });
     }
 
     // Page Inspector modal controls
@@ -2044,6 +2513,10 @@
 
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape') {
+        if (state.analyticsOpen) {
+          closeAnalyticsModal();
+          return;
+        }
         if (state.inspector.isOpen) {
           closePageInspector();
           return;
@@ -2118,6 +2591,9 @@
         );
       }
       renderDocuments();
+      if (state.lastSearchQuery.length >= 2) {
+        runDocumentSearch(state.lastSearchQuery);
+      }
     });
 
     // Synchronized Settings (Sidebar <-> Drawer)
