@@ -83,7 +83,7 @@ def test_root_static_health_status_and_sample_documents(tmp_path: Path) -> None:
         assert hdata["status"] == "ok"
         assert hdata["mode"] == "demo"
         assert hdata["documents_count"] == 3
-        assert hdata["version"] == "1.1.0"
+        assert hdata["version"] == "1.2.0"
 
         # GET /api/status
         status = client.get("/api/status")
@@ -211,6 +211,9 @@ def test_ask_grounded_answer_citations_filter_and_not_found(tmp_path: Path) -> N
         assert body["model_used"]
         assert isinstance(body["latency_ms"], (int, float)) and body["latency_ms"] >= 0.0
         assert isinstance(body["searched_chunks"], int) and body["searched_chunks"] >= 10
+        assert 0.0 < body["confidence_score"] <= 1.0
+        assert body["confidence_level"] in ("high", "medium", "low")
+        assert 1 <= len(body["suggested_followups"]) <= 3
         all_searched = body["searched_chunks"]
         assert len(body["citations"]) >= 1
         assert body["citations"][0]["filename"] == "Cennik_Uslug_IT_2026.pdf"
@@ -258,8 +261,12 @@ def test_ask_grounded_answer_citations_filter_and_not_found(tmp_path: Path) -> N
         )
         assert oos.status_code == 200
         odata = oos.json()
+        assert oos.status_code == 200
         assert odata["found_in_documents"] is False
         assert odata["citations"] == []
+        assert odata["confidence_score"] == 0.0
+        assert odata["confidence_level"] == "none"
+        assert odata["suggested_followups"] == []
 
         # Validation: too short question -> 422
         short_q = client.post("/api/ask", json={"question": "a"})
@@ -411,4 +418,107 @@ def test_page_inspector_endpoint_and_legacy_index_compat(tmp_path: Path) -> None
     reconstructed = reloaded_storage.get_page_content(rodo_id, 2)
     assert reconstructed is not None
     assert "AES-256" in reconstructed[1]
+
+
+def test_full_text_phrase_search_and_analytics_endpoints(tmp_path: Path) -> None:
+    app = create_app(_make_settings(tmp_path, rate_limit_per_minute=2, rate_limit_per_day=50))
+    with TestClient(app) as client:
+        # Initial analytics snapshot is zeroed
+        init_a = client.get("/api/analytics")
+        assert init_a.status_code == 200
+        adata0 = init_a.json()
+        assert adata0["total_queries"] == 0
+        assert adata0["grounded_queries"] == 0
+        assert adata0["ungrounded_queries"] == 0
+        assert adata0["grounding_rate_pct"] == 0.0
+        assert adata0["rate_limited_requests"] == 0
+        assert adata0["search_queries"] == 0
+        assert adata0["top_cited_documents"] == []
+        assert adata0["uptime_seconds"] >= 0
+
+        docs = client.get("/api/documents").json()["documents"]
+        cennik_id = next(d["id"] for d in docs if d["filename"] == "Cennik_Uslug_IT_2026.pdf")
+        rodo_id = next(d["id"] for d in docs if d["filename"] == "Polityka_Bezpieczenstwa_i_RODO_2026.pdf")
+
+        # POST /api/search — diacritic-insensitive phrase search does NOT consume /api/ask quota
+        s1 = client.post(
+            "/api/search",
+            json={"query": "platnosci rocznej", "document_ids": None, "limit": 20},
+        )
+        assert s1.status_code == 200
+        s1_data = s1.json()
+        assert s1_data["query"] == "platnosci rocznej"
+        assert s1_data["total_matches"] >= 1
+        assert s1_data["latency_ms"] >= 0.0
+        assert any(
+            h["filename"] == "Cennik_Uslug_IT_2026.pdf" and h["page_number"] == 3
+            for h in s1_data["results"]
+        )
+
+        # Filtered & deduplicated search
+        s2 = client.post(
+            "/api/search",
+            json={"query": "AES-256", "document_ids": [rodo_id, rodo_id], "limit": 5},
+        )
+        assert s2.status_code == 200
+        s2_data = s2.json()
+        assert len(s2_data["results"]) == 1
+        assert s2_data["results"][0]["document_id"] == rodo_id
+        assert s2_data["results"][0]["page_number"] == 2
+
+        # Filter excluding matching doc -> 0 results
+        s3 = client.post(
+            "/api/search",
+            json={"query": "AES-256", "document_ids": [cennik_id], "limit": 5},
+        )
+        assert s3.status_code == 200
+        assert s3.json()["total_matches"] == 0
+        assert s3.json()["results"] == []
+
+        # Validation: too short / blank -> 422
+        assert client.post("/api/search", json={"query": "a"}).status_code == 422
+        assert client.post("/api/search", json={"query": "   "}).status_code == 422
+
+        # Quota still full (2/2) after 3 search calls!
+        assert client.get("/api/status").json()["rate_limit"]["remaining_minute"] == 2
+
+        # Perform 1 grounded ask + 1 ungrounded ask + 1 rate-limited (429) ask
+        r_ok = client.post(
+            "/api/ask",
+            json={"question": "Ile kosztuje pakiet Enterprise i jaki ma SLA?"},
+        )
+        assert r_ok.status_code == 200 and r_ok.json()["found_in_documents"] is True
+
+        r_oos = client.post(
+            "/api/ask",
+            json={"question": "Jaki jest przepis na szarlotkę z cynamonem?"},
+        )
+        assert r_oos.status_code == 200 and r_oos.json()["found_in_documents"] is False
+
+        r_429 = client.post(
+            "/api/ask",
+            json={"question": "Czy przysługuje rabat roczny?"},
+        )
+        assert r_429.status_code == 429
+
+        # Verify GET /api/analytics reflects exact counts and stores zero PII / query text
+        final_a = client.get("/api/analytics")
+        assert final_a.status_code == 200
+        adata = final_a.json()
+        assert adata["total_queries"] == 2
+        assert adata["grounded_queries"] == 1
+        assert adata["ungrounded_queries"] == 1
+        assert adata["grounding_rate_pct"] == 50.0
+        assert adata["rate_limited_requests"] == 1
+        assert adata["search_queries"] == 3
+        assert adata["avg_latency_ms"] >= 0.0
+        assert len(adata["top_cited_documents"]) >= 1
+        assert adata["top_cited_documents"][0]["filename"] == "Cennik_Uslug_IT_2026.pdf"
+        assert adata["top_cited_documents"][0]["citations_count"] >= 1
+
+        # Zero PII / zero raw question text stored inside SessionAnalytics state
+        serialized_state = str(app.state.analytics.__dict__)
+        assert "szarlotk" not in serialized_state
+        assert "Enterprise" not in serialized_state
+
 

@@ -11,9 +11,11 @@ from fastapi import FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.analytics import SessionAnalytics
 from app.config import PROJECT_ROOT, Settings, get_settings
 from app.llm_client import LLMClientError, MultiModeLLMClient
 from app.models import (
+    AnalyticsResponse,
     AskRequest,
     AskResponse,
     DeleteDocumentResponse,
@@ -21,11 +23,18 @@ from app.models import (
     HealthResponse,
     LoadSamplesResponse,
     PageContentResponse,
+    SearchRequest,
+    SearchResponse,
     StatusResponse,
     UploadResponse,
 )
 from app.pdf_processor import is_valid_pdf_magic
-from app.rag_engine import HybridRAGEngine
+from app.rag_engine import (
+    HybridRAGEngine,
+    compute_confidence,
+    generate_followup_questions,
+    search_pages,
+)
 from app.rate_limiter import SlidingWindowRateLimiter, extract_client_ip
 from app.storage import DocumentStorage
 
@@ -46,6 +55,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     )
     rag_engine = HybridRAGEngine()
     llm_client = MultiModeLLMClient(settings=cfg)
+    analytics = SessionAnalytics()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -65,6 +75,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app.state.rate_limiter = rate_limiter
     app.state.rag_engine = rag_engine
     app.state.llm_client = llm_client
+    app.state.analytics = analytics
 
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
@@ -116,6 +127,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         client_ip = extract_client_ip(request)
         allowed, rate_info, retry_after = rate_limiter.check_and_consume(client_ip)
         if not allowed:
+            analytics.record_rate_limit()
             return JSONResponse(
                 status_code=429,
                 content={
@@ -233,6 +245,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         client_ip = extract_client_ip(request)
         allowed, rate_info, retry_after = rate_limiter.check_and_consume(client_ip)
         if not allowed:
+            analytics.record_rate_limit()
             return JSONResponse(
                 status_code=429,
                 content={
@@ -272,6 +285,15 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
         latency_ms = round((time.perf_counter() - started_at) * 1000.0, 1)
         citations = [hit.to_citation() for hit in hits] if gen_result.found_in_documents else []
+        confidence_score, confidence_level = compute_confidence(payload.question, citations)
+        suggested_followups = generate_followup_questions(payload.question, citations)
+
+        analytics.record_ask(
+            found=gen_result.found_in_documents,
+            latency_ms=latency_ms,
+            citation_filenames=[c.filename for c in citations],
+        )
+
         response_model = AskResponse(
             answer=gen_result.answer,
             citations=citations,
@@ -281,12 +303,33 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             rate_limit=rate_info,
             latency_ms=latency_ms,
             searched_chunks=searched_chunks,
+            confidence_score=confidence_score,
+            confidence_level=confidence_level,
+            suggested_followups=suggested_followups,
         )
         return JSONResponse(
             status_code=200,
             content=response_model.model_dump(),
             headers=rate_limiter.headers_for(rate_info),
         )
+
+    @app.post("/api/search", response_model=SearchResponse)
+    async def search_documents(payload: SearchRequest) -> SearchResponse:
+        started_at = time.perf_counter()
+        pages = storage.get_pages(payload.document_ids)
+        total_matches, hits = search_pages(payload.query, pages, limit=payload.limit)
+        latency_ms = round((time.perf_counter() - started_at) * 1000.0, 1)
+        analytics.record_search()
+        return SearchResponse(
+            query=payload.query,
+            total_matches=total_matches,
+            latency_ms=latency_ms,
+            results=hits,
+        )
+
+    @app.get("/api/analytics", response_model=AnalyticsResponse)
+    async def get_analytics() -> AnalyticsResponse:
+        return analytics.snapshot()
 
     return app
 

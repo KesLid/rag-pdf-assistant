@@ -207,6 +207,33 @@ class DocumentStorage:
             self._persist()
             return True
 
+    def get_pages(
+        self,
+        document_ids: Optional[list[str]] = None,
+    ) -> list[tuple[DocumentInfo, int, str]]:
+        """Return (DocumentInfo, 1_indexed_page_number, page_text) tuples for phrase search."""
+        with self._lock:
+            if document_ids is None:
+                target_ids = list(self._documents.keys())
+            else:
+                target_ids = list(dict.fromkeys(document_ids))
+
+            result: list[tuple[DocumentInfo, int, str]] = []
+            for doc_id in target_ids:
+                doc = self._documents.get(doc_id)
+                if doc is None:
+                    continue
+                page_map = self._pages_by_doc.get(doc_id)
+                if not page_map:
+                    page_map = self._reconstruct_pages_from_chunks(
+                        self._chunks_by_doc.get(doc_id, [])
+                    )
+                for page_num in sorted(page_map.keys()):
+                    text = page_map[page_num]
+                    if text:
+                        result.append((doc, page_num, text))
+            return result
+
     def get_chunks(self, document_ids: Optional[list[str]] = None) -> list[ChunkRecord]:
         with self._lock:
             if document_ids is None:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -78,6 +78,65 @@ class AskResponse(BaseModel):
     rate_limit: RateLimitInfo
     latency_ms: float = Field(default=0.0, ge=0.0)
     searched_chunks: int = Field(default=0, ge=0)
+    confidence_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    confidence_level: Literal["high", "medium", "low", "none"] = "none"
+    suggested_followups: list[str] = Field(default_factory=list)
+
+
+class SearchRequest(BaseModel):
+    """Request payload for POST /api/search."""
+
+    query: str = Field(..., min_length=2, max_length=200)
+    document_ids: Optional[list[str]] = None
+    limit: int = Field(default=20, ge=1, le=50)
+
+    @field_validator("query")
+    @classmethod
+    def validate_query_not_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Szukana fraza musi zawierać co najmniej 2 znaki.")
+        return cleaned
+
+
+class SearchHit(BaseModel):
+    """Single page-level phrase search match."""
+
+    document_id: str
+    filename: str
+    page_number: int = Field(..., ge=1)
+    match_count: int = Field(..., ge=1)
+    snippet: str
+
+
+class SearchResponse(BaseModel):
+    """Response payload for POST /api/search."""
+
+    query: str
+    total_matches: int = Field(..., ge=0)
+    latency_ms: float = Field(default=0.0, ge=0.0)
+    results: list[SearchHit]
+
+
+class DocumentCitationStat(BaseModel):
+    """Aggregated citation count for a single document."""
+
+    filename: str
+    citations_count: int = Field(..., ge=0)
+
+
+class AnalyticsResponse(BaseModel):
+    """Live in-memory RAG session analytics (zero PII / zero API keys)."""
+
+    total_queries: int = Field(..., ge=0)
+    grounded_queries: int = Field(..., ge=0)
+    ungrounded_queries: int = Field(..., ge=0)
+    grounding_rate_pct: float = Field(..., ge=0.0, le=100.0)
+    rate_limited_requests: int = Field(..., ge=0)
+    search_queries: int = Field(..., ge=0)
+    avg_latency_ms: float = Field(..., ge=0.0)
+    top_cited_documents: list[DocumentCitationStat] = Field(default_factory=list)
+    uptime_seconds: int = Field(..., ge=0)
 
 
 class PageContentResponse(BaseModel):

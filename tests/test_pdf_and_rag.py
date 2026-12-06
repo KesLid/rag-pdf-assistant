@@ -9,7 +9,7 @@ import pytest
 
 from app.config import PROJECT_ROOT, Settings
 from app.llm_client import MultiModeLLMClient
-from app.models import ChunkRecord
+from app.models import ChunkRecord, Citation, DocumentInfo
 from app.pdf_processor import (
     chunk_page_text,
     clean_page_text,
@@ -17,7 +17,13 @@ from app.pdf_processor import (
     is_valid_pdf_magic,
     process_pdf,
 )
-from app.rag_engine import HybridRAGEngine, fold_polish
+from app.rag_engine import (
+    HybridRAGEngine,
+    compute_confidence,
+    fold_polish,
+    generate_followup_questions,
+    search_pages,
+)
 from scripts.generate_sample_pdfs import PageBlock, write_pdf
 
 SAMPLE_DOCS_DIR = PROJECT_ROOT / "sample_docs"
@@ -304,3 +310,72 @@ def test_demo_mode_answer_includes_inline_page_citations(
     assert result.mode == "demo"
     assert "[Cennik_Uslug_IT_2026.pdf, str. 1]" in result.answer
     assert "14 900" in result.answer or "15 minut" in result.answer
+
+
+def test_search_pages_polish_diacritic_insensitive_and_snippets() -> None:
+    _, cennik_pages = extract_pages(CENNIK_PDF.read_bytes())
+    doc = DocumentInfo(
+        id="sample-cennik",
+        filename=CENNIK_PDF.name,
+        page_count=3,
+        chunk_count=10,
+        size_bytes=CENNIK_PDF.stat().st_size,
+        is_sample=True,
+        uploaded_at="2026-01-01T00:00:00Z",
+    )
+    pages_input = [(doc, pnum, txt) for pnum, txt in cennik_pages]
+
+    # Diacritic-insensitive & case-insensitive exact substring search
+    total, hits = search_pages("platnosci rocznej", pages_input, limit=10)
+    assert total >= 1
+    assert len(hits) == 1
+    assert hits[0].document_id == "sample-cennik"
+    assert hits[0].page_number == 3
+    assert hits[0].match_count >= 1
+    assert "rocznej" in hits[0].snippet.lower()
+
+    # Limit enforcement & empty result
+    total_pln, hits_limited = search_pages("PLN", pages_input, limit=2)
+    assert total_pln >= 3
+    assert len(hits_limited) == 2
+    assert hits_limited[0].match_count >= hits_limited[1].match_count
+
+    total_none, hits_none = search_pages("nieistniejaca fraza xyz123", pages_input)
+    assert total_none == 0
+    assert hits_none == []
+
+
+def test_confidence_scoring_and_followup_generation(sample_chunks: list[ChunkRecord]) -> None:
+    assert compute_confidence("dowolne pytanie", []) == (0.0, "none")
+    assert generate_followup_questions("dowolne pytanie", []) == []
+
+    engine = HybridRAGEngine()
+    q = "Ile kosztuje pakiet Enterprise i jaki ma czas reakcji SLA?"
+    hits = engine.search(q, sample_chunks, top_k=4)
+    citations = [h.to_citation() for h in hits]
+
+    score, level = compute_confidence(q, citations)
+    assert 0.0 < score <= 1.0
+    assert level in ("high", "medium")
+
+    followups = generate_followup_questions(q, citations)
+    assert 1 <= len(followups) <= 3
+    assert all(isinstance(f, str) and len(f) > 10 for f in followups)
+
+    # Low-confidence tier calibration
+    weak_cit = Citation(
+        document_id="doc-x",
+        filename="Notatka_Wlasna.pdf",
+        page_number=1,
+        chunk_index=0,
+        excerpt="Krótka wzmianka bez pełnego pokrycia szczegółów.",
+        score=0.2,
+    )
+    weak_score, weak_level = compute_confidence("Bardzo złożone pytanie wielowątkowe o budżet", [weak_cit])
+    assert 0.0 <= weak_score < 0.45
+    assert weak_level == "low"
+
+    # Follow-ups work for arbitrary non-sample uploaded PDFs too
+    custom_followups = generate_followup_questions("Co zawiera ten dokument?", [weak_cit])
+    assert 1 <= len(custom_followups) <= 3
+

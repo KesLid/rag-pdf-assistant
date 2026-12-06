@@ -6,9 +6,9 @@ import math
 import re
 from collections import Counter
 from dataclasses import dataclass
-from typing import Iterable, Optional
+from typing import Iterable, Literal, Optional
 
-from app.models import ChunkRecord, Citation
+from app.models import ChunkRecord, Citation, DocumentInfo, SearchHit
 
 _POLISH_FOLD_TABLE = str.maketrans(
     {
@@ -366,3 +366,256 @@ class HybridRAGEngine:
             reverse=True,
         )
         return hits[: max(1, top_k)]
+
+
+_WHITESPACE_COLLAPSE_RE = re.compile(r"\s+")
+_HEADING_CANDIDATE_RE = re.compile(r"(?:^|\n)\s*(?:\d+\.\s+)?([A-ZĄĆĘŁŃÓŚŹŻ][^\n:]{5,60})(?::|\n)")
+
+_CURATED_FOLLOWUPS: dict[str, list[str]] = {
+    "cennik": [
+        "Czy przysługuje rabat przy płatności rocznej lub umowie na 24 miesiące?",
+        "Ile kosztuje migracja środowiska do chmury oraz audyt gotowości?",
+        "Jaki jest termin płatności faktur i wysokość podatku VAT?",
+        "Jakie są stawki godzinowe za prace dodatkowe poza pakietem?",
+        "Czym różnią się pakiety Starter, Business i Enterprise pod względem SLA?",
+    ],
+    "regulamin": [
+        "Jakie są zasady pracy zdalnej i wymagania techniczne VPN?",
+        "W jakim czasie i jakimi kanałami należy zgłosić incydent bezpieczeństwa?",
+        "Jak wygląda rozliczanie wydatków pracowniczych i limity delegacji?",
+        "W jakich godzinach działa wsparcie techniczne i ile trwa gwarancja?",
+        "Jak przebiega 30-dniowy proces onboardingu nowego pracownika?",
+    ],
+    "rodo": [
+        "Jakie standardy szyfrowania (AES-256, TLS 1.3) i MFA obowiązują w firmie?",
+        "Jak często wykonywane są automatyczne backupy i gdzie są replikowane?",
+        "W jakim czasie zgłasza się naruszenie RODO do Prezesa UODO?",
+        "Jaki jest kontakt do IOD i okres retencji dokumentacji finansowej?",
+        "Jakie prawa przysługują podmiotom danych RODO i w jakim terminie są realizowane?",
+    ],
+}
+
+
+def _fold_with_index_map(text: str) -> tuple[str, list[int]]:
+    """Fold Polish diacritics & case while preserving exact character index mapping."""
+    folded_chars: list[str] = []
+    index_map: list[int] = []
+    for idx, ch in enumerate(text):
+        mapped = ch.translate(_POLISH_FOLD_TABLE).lower()
+        for out_ch in mapped:
+            folded_chars.append(out_ch)
+            index_map.append(idx)
+    return "".join(folded_chars), index_map
+
+
+def _build_centered_snippet(
+    display_text: str,
+    match_start: int,
+    match_end: int,
+    max_len: int = 180,
+) -> str:
+    """Slice a ~180-char contextual snippet centered on the first match with clean word boundaries."""
+    text_len = len(display_text)
+    if text_len <= max_len:
+        return display_text
+
+    center = (match_start + match_end) // 2
+    half = max_len // 2
+    start = max(0, center - half)
+    end = min(text_len, start + max_len)
+    start = max(0, end - max_len)
+
+    if start > 0:
+        space_after = display_text.find(" ", start, min(match_start, start + 18))
+        if space_after != -1:
+            start = space_after + 1
+
+    if end < text_len:
+        space_before = display_text.rfind(" ", max(match_end, end - 18), end)
+        if space_before != -1:
+            end = space_before
+
+    snippet = display_text[start:end].strip()
+    if start > 0:
+        snippet = "..." + snippet
+    if end < text_len:
+        snippet = snippet + "..."
+    return snippet
+
+
+def search_pages(
+    query: str,
+    pages: Iterable[tuple[DocumentInfo, int, str]],
+    limit: int = 20,
+) -> tuple[int, list[SearchHit]]:
+    """Polish diacritic-insensitive & case-insensitive exact substring search across PDF pages."""
+    normalized_query = _WHITESPACE_COLLAPSE_RE.sub(" ", query).strip()
+    folded_query = fold_polish(normalized_query)
+    if not folded_query:
+        return 0, []
+
+    query_len = len(folded_query)
+    hits: list[SearchHit] = []
+    total_matches = 0
+
+    for doc, page_number, raw_page_text in pages:
+        display_text = _WHITESPACE_COLLAPSE_RE.sub(" ", raw_page_text).strip()
+        if not display_text:
+            continue
+
+        folded_text, index_map = _fold_with_index_map(display_text)
+        match_count = 0
+        first_pos = -1
+        pos = 0
+        while True:
+            found_at = folded_text.find(folded_query, pos)
+            if found_at == -1:
+                break
+            if first_pos == -1:
+                first_pos = found_at
+            match_count += 1
+            pos = found_at + query_len
+
+        if match_count == 0:
+            continue
+
+        total_matches += match_count
+        orig_start = index_map[first_pos]
+        orig_end = index_map[min(first_pos + query_len - 1, len(index_map) - 1)] + 1
+        snippet = _build_centered_snippet(display_text, orig_start, orig_end, max_len=180)
+        hits.append(
+            SearchHit(
+                document_id=doc.id,
+                filename=doc.filename,
+                page_number=page_number,
+                match_count=match_count,
+                snippet=snippet,
+            )
+        )
+
+    hits.sort(key=lambda item: (-item.match_count, item.filename.lower(), item.page_number))
+    return total_matches, hits[: max(1, limit)]
+
+
+def compute_confidence(
+    query: str,
+    citations: list[Citation],
+) -> tuple[float, Literal["high", "medium", "low", "none"]]:
+    """Compute a calibrated 0..1 confidence score and level for retrieved citations."""
+    if not citations:
+        return 0.0, "none"
+
+    top_score = max(c.score for c in citations)
+
+    query_stems = set(tokenize_content_words(query))
+    query_syns = {t for t in tokenize_terms(query, include_synonyms=True) if t.startswith("syn_")}
+
+    cited_stems: set[str] = set()
+    cited_syns: set[str] = set()
+    for cit in citations:
+        cited_stems.update(tokenize_content_words(cit.excerpt))
+        cited_syns.update(
+            t for t in tokenize_terms(cit.excerpt, include_synonyms=True) if t.startswith("syn_")
+        )
+
+    if query_stems:
+        direct_cov = len(query_stems & cited_stems) / len(query_stems)
+    else:
+        direct_cov = top_score
+
+    syn_bonus = (
+        0.15 * (len(query_syns & cited_syns) / len(query_syns))
+        if query_syns
+        else 0.0
+    )
+    coverage = min(1.0, direct_cov + syn_bonus)
+
+    strong_count = sum(1 for c in citations if c.score >= 0.35)
+    support = min(1.0, 0.5 + 0.25 * min(2, strong_count))
+
+    raw = (0.55 * top_score) + (0.30 * coverage) + (0.15 * support)
+    score = round(max(0.0, min(1.0, raw)), 2)
+
+    if score >= 0.72:
+        level: Literal["high", "medium", "low", "none"] = "high"
+    elif score >= 0.45:
+        level = "medium"
+    else:
+        level = "low"
+
+    return score, level
+
+
+def _is_too_similar(query_stems: set[str], candidate: str) -> bool:
+    if not query_stems:
+        return False
+    cand_stems = set(tokenize_content_words(candidate))
+    if not cand_stems:
+        return True
+    overlap_q = len(query_stems & cand_stems) / len(query_stems)
+    overlap_c = len(query_stems & cand_stems) / len(cand_stems)
+    return max(overlap_q, overlap_c) >= 0.6
+
+
+def generate_followup_questions(
+    query: str,
+    citations: list[Citation],
+    max_items: int = 3,
+) -> list[str]:
+    """Generate up to 3 contextual Polish follow-up questions grounded in cited documents."""
+    if not citations:
+        return []
+
+    query_stems = set(tokenize_content_words(query))
+    candidates: list[str] = []
+
+    cited_filenames = list(dict.fromkeys(c.filename for c in citations))
+    matched_pool = False
+
+    for fname in cited_filenames:
+        folded_name = fold_polish(fname)
+        if "cennik" in folded_name:
+            candidates.extend(_CURATED_FOLLOWUPS["cennik"])
+            matched_pool = True
+        elif "regulamin" in folded_name or "procedur" in folded_name:
+            candidates.extend(_CURATED_FOLLOWUPS["regulamin"])
+            matched_pool = True
+        elif "rodo" in folded_name or "bezpieczenstw" in folded_name:
+            candidates.extend(_CURATED_FOLLOWUPS["rodo"])
+            matched_pool = True
+
+    if not matched_pool:
+        top_fname = cited_filenames[0]
+        # Extract section headings or prominent phrases from arbitrary uploaded PDF excerpts.
+        extracted_topics: list[str] = []
+        for cit in citations:
+            for match in _HEADING_CANDIDATE_RE.finditer(cit.excerpt):
+                topic = match.group(1).strip(" .:-•")
+                if 5 <= len(topic) <= 55 and topic not in extracted_topics:
+                    extracted_topics.append(topic)
+
+        for topic in extracted_topics[:2]:
+            candidates.append(
+                f"Jakie szczegółowe wymagania lub liczby podano w „{top_fname}” w sekcji „{topic}”?"
+            )
+
+        candidates.extend(
+            [
+                f"Jakie kluczowe terminy, limity lub koszty zawiera dokument „{top_fname}”?",
+                f"Czy w dokumencie „{top_fname}” opisano wyjątki lub procedury postępowania?",
+                f"Jakie najważniejsze zasady podsumowuje dokument „{top_fname}”?",
+            ]
+        )
+
+    selected: list[str] = []
+    seen: set[str] = set()
+    for cand in candidates:
+        key = fold_polish(cand)
+        if key in seen or _is_too_similar(query_stems, cand):
+            continue
+        seen.add(key)
+        selected.append(cand)
+        if len(selected) >= max_items:
+            break
+
+    return selected

@@ -48,7 +48,7 @@ Projekt zawiera lekki adapter przeglądarkowy (`static/demo_adapter.js`), dzięk
 **Jak działa publikacja na GitHub Pages (`gh-pages`):**
 1. Gałąź `gh-pages` zawiera gotowy statyczny build plików z katalogu `static/` (`index.html` ze ścieżkami `./`, `styles.css`, `app.js`, `demo_adapter.js` oraz `.nojekyll`), nie zmieniając katalogu `static/` używanego przez FastAPI na gałęzi `main`.
 2. W ustawieniach repozytorium **Settings → Pages** źródło jest ustawione na **Deploy from a branch → `gh-pages` / `/ (root)`**.
-3. Po ok. 30 sekundach aplikacja działa pod publicznym adresem HTTPS **bez wybudzania kontenera (0 cold startu)** — z pełnym wyszukiwaniem BM25/TF-IDF po wszystkich 3 przykładowych dokumentach (10 stron, w tym `Polityka_Bezpieczenstwa_i_RODO_2026.pdf`), cytowaniami stron (`Strona X`), podglądem pełnej strony (**Page Inspector** z podświetleniem terminów), eksportem rozmowy do Markdown (`.md`), przełącznikiem **Dark Mode**, metrykami RAG (`latency_ms`, `searched_chunks`), obsługą uploadu PDF w przeglądarce oraz działającym limitem `429 Too Many Requests`.
+3. Po ok. 30 sekundach aplikacja działa pod publicznym adresem HTTPS **bez wybudzania kontenera (0 cold startu)** — z pełnym wyszukiwaniem BM25/TF-IDF po wszystkich 3 przykładowych dokumentach (10 stron, w tym `Polityka_Bezpieczenstwa_i_RODO_2026.pdf`), wyszukiwaniem pełnotekstowym fraz (*Szukaj w dokumentach*), wskaźnikiem pewności odpowiedzi i klikalnymi pytaniami *Zapytaj dalej*, panelem **Statystyki** RAG na żywo, cytowaniami stron (`Strona X`), podglądem pełnej strony (**Page Inspector** z podświetleniem terminów), eksportem rozmowy do Markdown (`.md`), przełącznikiem **Dark Mode**, metrykami RAG (`latency_ms`, `searched_chunks`), obsługą uploadu PDF w przeglądarce oraz działającym limitem `429 Too Many Requests`.
 
 > **Kiedy wybrać Opcję A (Hugging Face Spaces) lub Opcję B (Render)?**
 > Gdy oprócz natychmiastowego LiveDemo na GitHub Pages chcesz udostępnić również **pełny serwerowy backend FastAPI + `pypdf`** z obsługą serwerowych kluczy **Gemini API / OpenAI API** i publicznymi endpointami `/api/docs`.
@@ -133,6 +133,7 @@ Masz pełną kontrolę nad kosztami i bezpieczeństwem:
 
 - [ ] Repozytorium GitHub jest ustawione jako **Public** i wyświetla `README.md` z diagramem architektury.
 - [ ] Link do publicznego LiveDemo otwiera się poprawnie w oknie incognito i ładuje 3 przykładowe pliki PDF (`Cennik_Uslug_IT_2026.pdf`, `Regulamin_i_Procedury_Firmowe.pdf`, `Polityka_Bezpieczenstwa_i_RODO_2026.pdf` — łącznie 10 stron).
-- [ ] Kliknięcie przykładowego pytania zwraca odpowiedź z kartami źródeł, metrykami (`latency_ms`, `searched_chunks`), podglądem pełnej strony (**Podgląd strony X**) oraz działającym przyciskiem **Eksportuj (.md)**.
+- [ ] Kliknięcie przykładowego pytania zwraca odpowiedź z kartami źródeł, wskaźnikiem pewności, klikalnymi pytaniami **Zapytaj dalej**, metrykami (`latency_ms`, `searched_chunks`), podglądem pełnej strony (**Podgląd strony X**) oraz działającym przyciskiem **Eksportuj (.md)**.
+- [ ] Wyszukiwanie fraz w panelu bocznym (**Szukaj w dokumentach**) otwiera trafienia w Page Inspectorze, a przycisk **Statystyki** w nagłówku wyświetla statystyki sesji RAG na żywo.
 - [ ] W nagłówku widoczny jest aktywny licznik Rate Limitu (np. `10/10 na min.`).
 - [ ] Link do LiveDemo został dodany w sekcji **About / Website** repozytorium na GitHubie oraz w CV obok linku do repozytorium.
