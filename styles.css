@@ -2056,13 +2056,31 @@ button:disabled {
 
 .doc-search-input {
   width: 100%;
-  padding: 8px 32px 8px 32px;
+  padding: 8px 56px 8px 32px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-strong);
   background: var(--bg-canvas);
   font-size: 13px;
   color: var(--ink-primary);
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background-color var(--transition-fast);
+}
+
+.kbd-hint {
+  position: absolute;
+  right: 8px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  pointer-events: none;
+}
+
+.kbd-hint[hidden] {
+  display: none;
 }
 
 .doc-search-input::placeholder {
@@ -2406,6 +2424,350 @@ button:disabled {
 }
 
 /* ==========================================================================
+   v1.3.0: Sidebar Document Action Row ("Podgląd" + "Podsumuj")
+   ========================================================================== */
+
+.doc-item-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.doc-summary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--accent-indigo-border);
+  border-radius: var(--radius-sm);
+  background: var(--accent-indigo-soft);
+  color: var(--accent-indigo);
+  font-size: 11.5px;
+  font-weight: 600;
+  transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.doc-summary-btn:hover:not(:disabled) {
+  background: var(--accent-indigo-solid);
+  border-color: var(--accent-indigo-solid);
+  color: #ffffff;
+}
+
+/* ==========================================================================
+   v1.3.0: Composer Segmented Mode Toggle ("Zapytaj AI" | "Porównaj dokumenty")
+   ========================================================================== */
+
+.composer-top-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.mode-segment {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.mode-segment-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  transition: background-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.mode-segment-btn:hover:not(.is-active) {
+  color: var(--ink-primary);
+}
+
+.mode-segment-btn.is-active {
+  background: var(--bg-surface);
+  color: var(--accent-indigo);
+  box-shadow: var(--shadow-xs);
+}
+
+/* ==========================================================================
+   v1.3.0: Document Summary & Key Facts Modal ("Analiza dokumentu")
+   ========================================================================== */
+
+.summary-modal-dialog {
+  width: min(760px, 100%);
+}
+
+.summary-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.summary-section {
+  padding: 15px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.facts-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fact-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+  font-size: 12px;
+  line-height: 1.3;
+  text-align: left;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.fact-chip:hover {
+  border-color: var(--accent-indigo-mid);
+  box-shadow: var(--shadow-xs);
+}
+
+.fact-cat {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.fact-val {
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.fact-page {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.fact-kwota {
+  border-color: var(--accent-emerald-border);
+  background: var(--accent-emerald-soft);
+}
+.fact-kwota .fact-cat {
+  background: var(--accent-emerald);
+  color: #ffffff;
+}
+
+.fact-procent {
+  border-color: var(--accent-indigo-border);
+  background: var(--accent-indigo-soft);
+}
+.fact-procent .fact-cat {
+  background: var(--accent-indigo-solid);
+  color: #ffffff;
+}
+
+.fact-termin {
+  border-color: var(--accent-amber-border);
+  background: var(--accent-amber-soft);
+}
+.fact-termin .fact-cat {
+  background: var(--accent-amber);
+  color: #ffffff;
+}
+
+.fact-kontakt {
+  border-color: var(--border-strong);
+  background: var(--bg-subtle);
+}
+.fact-kontakt .fact-cat {
+  background: var(--ink-secondary);
+  color: var(--bg-surface);
+}
+
+.fact-standard {
+  border-color: var(--accent-indigo-border);
+  background: var(--bg-excerpt);
+}
+.fact-standard .fact-cat {
+  background: var(--accent-indigo-mid);
+  color: #ffffff;
+}
+
+.highlights-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.highlight-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+}
+
+.highlight-page-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  border: none;
+  background: var(--accent-indigo-solid);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color var(--transition-fast);
+}
+
+.highlight-page-btn:hover {
+  background: var(--accent-indigo-hover);
+}
+
+.highlight-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-primary);
+}
+
+/* ==========================================================================
+   v1.3.0: Cross-Document Comparison Card
+   ========================================================================== */
+
+.compare-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 16px 18px 18px;
+  background: var(--bg-citations);
+}
+
+.compare-doc-item {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-hairline);
+  border-top: 3px solid var(--border-strong);
+  background: var(--bg-surface);
+}
+
+.compare-doc-item.is-matched {
+  border-top-color: var(--accent-indigo-solid);
+}
+
+.compare-doc-item.is-unmatched {
+  opacity: 0.78;
+}
+
+.compare-doc-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.compare-doc-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  word-break: break-word;
+}
+
+.compare-doc-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.compare-doc-summary {
+  font-size: 13.5px;
+  line-height: 1.58;
+  color: var(--ink-primary);
+  flex: 1;
+}
+
+.compare-doc-summary p {
+  margin: 0 0 8px;
+}
+
+.compare-doc-summary p:last-child {
+  margin-bottom: 0;
+}
+
+.compare-doc-summary ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.compare-doc-summary li {
+  margin-bottom: 4px;
+}
+
+.compare-doc-citations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-hairline);
+}
+
+.compare-cite-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent-indigo-border);
+  background: var(--accent-indigo-soft);
+  color: var(--accent-indigo);
+  font-size: 11.5px;
+  font-weight: 600;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.compare-cite-chip:hover {
+  background: var(--accent-indigo-solid);
+  border-color: var(--accent-indigo-solid);
+  color: #ffffff;
+}
+
+/* ==========================================================================
    Responsive Breakpoints
    ========================================================================== */
 
@@ -2422,6 +2784,9 @@ button:disabled {
 }
 
 @media (max-width: 960px) {
+  .compare-grid {
+    grid-template-columns: 1fr;
+  }
   .mobile-only {
     display: inline-flex;
   }

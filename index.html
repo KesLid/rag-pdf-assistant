@@ -145,6 +145,17 @@
         <polyline points="15 10 20 15 15 20"/>
         <path d="M4 4v7a4 4 0 0 0 4 4h12"/>
       </symbol>
+      <symbol id="icon-columns" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+        <line x1="12" y1="3" x2="12" y2="21"/>
+      </symbol>
+      <symbol id="icon-file-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+        <polyline points="14 2 14 8 20 8"/>
+        <line x1="16" y1="13" x2="8" y2="13"/>
+        <line x1="16" y1="17" x2="8" y2="17"/>
+        <line x1="10" y1="9" x2="8" y2="9"/>
+      </symbol>
     </defs>
   </svg>
 
@@ -331,6 +342,7 @@
                 autocomplete="off"
                 spellcheck="false"
               >
+              <kbd class="kbd-hint mono-num" id="doc-search-kbd" aria-hidden="true">Ctrl+K</kbd>
               <button
                 type="button"
                 id="doc-search-clear"
@@ -558,11 +570,33 @@
         <div class="composer-dock">
           <div class="composer-inner">
             <form id="ask-form" class="composer-form" novalidate>
-              <div class="composer-meta-row">
+              <div class="composer-top-row">
+                <div class="mode-segment" role="group" aria-label="Tryb zapytania">
+                  <button
+                    type="button"
+                    id="mode-ask-btn"
+                    class="mode-segment-btn is-active"
+                    aria-pressed="true"
+                  >
+                    <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-sparkles"></use></svg>
+                    <span>Zapytaj AI</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="mode-compare-btn"
+                    class="mode-segment-btn"
+                    aria-pressed="false"
+                  >
+                    <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-columns"></use></svg>
+                    <span>Porównaj dokumenty</span>
+                  </button>
+                </div>
+
                 <div class="composer-scope" id="composer-scope-indicator">
                   <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-doc"></use></svg>
                   <span id="composer-scope-text">Przeszukiwanie wszystkich dokumentów</span>
                 </div>
+
                 <div class="composer-right-meta">
                   <span class="composer-rate-hint mono-num" id="composer-rate-hint">Pozostało: --/-- na min.</span>
                   <span class="char-counter mono-num" id="char-counter">0 / 1000</span>
@@ -857,6 +891,37 @@
             <svg class="icon icon-sm" aria-hidden="true"><use href="#icon-shield"></use></svg>
             <p>Statystyki przechowują wyłącznie zagregowane liczniki w pamięci — zero danych osobowych (PII), treści pytań ani kluczy API.</p>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Document Summary & Key Facts Modal ("Analiza dokumentu") -->
+    <div
+      class="page-modal-backdrop"
+      id="summary-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="summary-modal-title"
+      hidden
+    >
+      <div class="page-modal-dialog summary-modal-dialog">
+        <div class="page-modal-header">
+          <div class="analytics-modal-heading">
+            <h2 class="page-modal-title" id="summary-modal-title">Analiza dokumentu</h2>
+            <p class="analytics-modal-subtitle mono-num" id="summary-modal-stats">Wczytywanie statystyk…</p>
+          </div>
+          <button
+            type="button"
+            id="summary-modal-close"
+            class="icon-btn"
+            aria-label="Zamknij analizę dokumentu"
+          >
+            <svg class="icon" aria-hidden="true"><use href="#icon-close"></use></svg>
+          </button>
+        </div>
+
+        <div class="page-modal-body summary-modal-body" id="summary-modal-content" aria-live="polite">
+          <!-- Populated safely via DOM API in app.js -->
         </div>
       </div>
     </div>

@@ -1182,6 +1182,235 @@
       : Date.now();
   }
 
+  /* ==========================================================================
+     v1.3.0: Structured PDF Summary & Cross-Document Comparison
+     ========================================================================== */
+
+  const FACT_PATTERNS = [
+    {
+      category: 'kwota',
+      regex: /\b\d{1,3}(?:[ \u00a0]\d{3})*(?:[.,]\d{1,2})?\s*(?:PLN|EUR|USD)(?:\s*(?:netto|brutto))?(?:\s*\/\s*(?:mies\.|miesiąc|h|godz\.|dobę))?/gi,
+    },
+    {
+      category: 'procent',
+      regex: /\b\d{1,3}(?:[.,]\d{1,2})?\s*%/g,
+    },
+    {
+      category: 'termin',
+      regex: /\b(?:co\s+\d+\s+(?:godzin|godziny|miesięcy|miesiące|dni)|(?:do\s+|w\s+ciągu\s+)?\d+\s+(?:minut|minuty|godzin|godziny|dni(?:\s+(?:roboczych|kalendarzowych))?|miesięcy|miesiące|lat|lata|tyg(?:odni)?)|(?:\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}))\b/gi,
+    },
+    {
+      category: 'kontakt',
+      regex: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
+    },
+    {
+      category: 'standard',
+      regex: /\b(?:AES-256|TLS\s*1\.3|RODO|GDPR|UODO|MFA\/2FA|MFA|2FA|ISO\s*27001|OWASP\s*ASVS|SLA|KSeF|VPN|BitLocker|FileVault|SOC\s*24\/7|SAST\/DAST)\b/g,
+    },
+  ];
+
+  function isBoilerplateLine(line) {
+    const trimmed = String(line || '').trim();
+    if (trimmed.length < 28) return true;
+    if (/^Strona\s+\d+\s+z\s+\d+/i.test(trimmed)) return true;
+    if (/Dokument ofertowy nr|Dokument nr\s+SEC-|Obowiązuje od\s+\d/i.test(trimmed)) return true;
+    return false;
+  }
+
+  function extractDocumentHighlights(pages) {
+    const highlights = [];
+    const maxTotal = 8;
+
+    pages.forEach(function (pageText, idx) {
+      if (highlights.length >= maxTotal) return;
+      const pageNumber = idx + 1;
+      const lines = String(pageText || '')
+        .split(/\r?\n/)
+        .map(function (ln) {
+          return ln.replace(/^[•\-*]\s*/, '').trim();
+        })
+        .filter(function (ln) {
+          return !isBoilerplateLine(ln);
+        });
+
+      const scored = lines
+        .map(function (ln, lineIdx) {
+          let signal = 0;
+          if (/\d/.test(ln)) signal += 2;
+          if (/:/.test(ln)) signal += 2;
+          if (/PLN|EUR|%|SLA|RODO|UODO|AES-256|TLS|godz|dni|lat/i.test(ln)) signal += 2;
+          if (ln.length >= 65 && ln.length <= 280) signal += 1;
+          return { text: ln, signal: signal, lineIdx: lineIdx };
+        })
+        .sort(function (a, b) {
+          if (b.signal !== a.signal) return b.signal - a.signal;
+          return a.lineIdx - b.lineIdx;
+        });
+
+      const perPageCap = pages.length <= 3 ? 2 : 2;
+      let taken = 0;
+      for (let i = 0; i < scored.length && taken < perPageCap && highlights.length < maxTotal; i += 1) {
+        let snippet = scored[i].text;
+        if (snippet.length > 220) {
+          const cut = snippet.lastIndexOf(' ', 216);
+          snippet = snippet.slice(0, cut > 120 ? cut : 216).trimEnd() + '…';
+        }
+        highlights.push({
+          page_number: pageNumber,
+          text: snippet,
+        });
+        taken += 1;
+      }
+    });
+
+    return highlights;
+  }
+
+  function extractDocumentFacts(pages) {
+    const byCategory = {
+      kwota: [],
+      procent: [],
+      termin: [],
+      kontakt: [],
+      standard: [],
+    };
+    const seen = new Set();
+
+    pages.forEach(function (pageText, idx) {
+      const pageNumber = idx + 1;
+      const text = String(pageText || '');
+
+      FACT_PATTERNS.forEach(function (spec) {
+        const re = new RegExp(spec.regex.source, spec.regex.flags);
+        let match;
+        while ((match = re.exec(text)) !== null) {
+          const val = String(match[0]).replace(/\s+/g, ' ').trim();
+          if (!val) continue;
+          const dedupKey = spec.category + ':' + foldPolish(val);
+          if (seen.has(dedupKey)) continue;
+          seen.add(dedupKey);
+          byCategory[spec.category].push({
+            category: spec.category,
+            value: val,
+            page_number: pageNumber,
+          });
+        }
+      });
+    });
+
+    // Interleave categories round-robin so all detected fact types appear within max 12 items
+    const ordered = [];
+    const cats = ['kwota', 'procent', 'termin', 'standard', 'kontakt'];
+    let added = true;
+    let round = 0;
+    while (ordered.length < 12 && added) {
+      added = false;
+      for (let i = 0; i < cats.length && ordered.length < 12; i += 1) {
+        const bucket = byCategory[cats[i]];
+        if (round < bucket.length) {
+          ordered.push(bucket[round]);
+          added = true;
+        }
+      }
+      round += 1;
+    }
+
+    return ordered;
+  }
+
+  function buildDocStarterQuestions(docInfo) {
+    const fname = (docInfo && docInfo.filename) || '';
+    if (fname === 'Cennik_Uslug_IT_2026.pdf') {
+      return [
+        'Ile kosztuje pakiet Enterprise i jaki ma gwarantowany czas reakcji SLA?',
+        'Czy przysługuje rabat przy płatności rocznej lub umowie 24-miesięcznej?',
+        'Jakie są koszty migracji do chmury oraz termin płatności faktur?',
+      ];
+    }
+    if (fname === 'Regulamin_i_Procedury_Firmowe.pdf') {
+      return [
+        'Jakie są zasady pracy zdalnej i godziny rdzeniowe (core hours)?',
+        'W jakim czasie i jakimi kanałami zgłasza się incydent bezpieczeństwa?',
+        'W jakich godzinach działa wsparcie techniczne i jak rozlicza się wydatki służbowe?',
+      ];
+    }
+    if (fname === 'Polityka_Bezpieczenstwa_i_RODO_2026.pdf') {
+      return [
+        'Jakie standardy szyfrowania obowiązują i w jakim czasie zgłasza się naruszenie RODO do UODO?',
+        'Jak często wykonywane są automatyczne kopie zapasowe i w jakich regionach UE?',
+        'Jaki jest kontakt do IOD, okres retencji logów oraz termin realizacji wniosków RODO?',
+      ];
+    }
+    return [
+      'Jakie są najważniejsze zasady i postanowienia w dokumencie ' + fname + '?',
+      'Jakie kwoty, terminy lub wymagania wymieniono w ' + fname + '?',
+      'Podsumuj kluczowe informacje zawarte na poszczególnych stronach ' + fname + '.',
+    ];
+  }
+
+  function summarizeDocument(docInfo, pages) {
+    const safePages = Array.isArray(pages) ? pages : [];
+    const allText = safePages.join('\n');
+    const words = allText.match(/[A-Za-z0-9ĄĆĘŁŃÓŚŹŻąćęłńóśźż]+/g) || [];
+    const wordCount = words.length;
+    const readMinutes = Math.max(1, Math.round(wordCount / 200));
+
+    return {
+      document_id: docInfo.id,
+      filename: docInfo.filename,
+      page_count: docInfo.page_count || safePages.length,
+      word_count: wordCount,
+      estimated_read_minutes: readMinutes,
+      key_highlights: extractDocumentHighlights(safePages),
+      extracted_facts: extractDocumentFacts(safePages),
+      suggested_questions: buildDocStarterQuestions(docInfo),
+    };
+  }
+
+  function synthesizeCompareSummary(question, hits) {
+    if (!hits || !hits.length) {
+      return 'Brak wzmianki w tym dokumencie.';
+    }
+    const queryStemSet = new Set(tokenizeContentWords(question));
+    const linesOut = [];
+    const seen = new Set();
+
+    hits.forEach(function (hit) {
+      const tag = '[str. ' + hit.chunk.page_number + ']';
+      const rawLines = String(hit.excerpt || '')
+        .split('\n')
+        .map(function (ln) {
+          return ln.replace(/^[•\-*]\s*/, '').trim();
+        })
+        .filter(function (ln) {
+          return ln.length >= 16;
+        });
+
+      const ranked = rawLines
+        .map(function (ln, idx) {
+          const stems = new Set(tokenizeContentWords(ln));
+          let overlap = 0;
+          stems.forEach(function (s) {
+            if (queryStemSet.has(s)) overlap += 1;
+          });
+          return { line: ln, overlap: overlap, idx: idx };
+        })
+        .sort(function (a, b) {
+          if (b.overlap !== a.overlap) return b.overlap - a.overlap;
+          return a.idx - b.idx;
+        });
+
+      const best = ranked[0] ? ranked[0].line : String(hit.excerpt || '').trim();
+      const key = foldPolish(best).slice(0, 80);
+      if (best && !seen.has(key) && linesOut.length < 2) {
+        seen.add(key);
+        linesOut.push('- ' + best + ' ' + tag);
+      }
+    });
+
+    return linesOut.length ? linesOut.join('\n') : String(hits[0].excerpt || '').trim();
+  }
+
   function getHeaderCaseInsensitive(headers, name) {
     if (!headers) return '';
     const target = name.toLowerCase();
@@ -1205,7 +1434,7 @@
         status: 'ok',
         mode: 'demo',
         documents_count: store.documents.length,
-        version: '1.2.0',
+        version: '1.3.0',
       });
     }
 
@@ -1343,6 +1572,22 @@
       }
     }
 
+    // GET /api/documents/{doc_id}/summary
+    if (upperMethod === 'GET') {
+      const summaryMatch = cleanPath.match(/^\/api\/documents\/([^/]+)\/summary$/);
+      if (summaryMatch) {
+        const docId = decodeURIComponent(summaryMatch[1]);
+        const docInfo = store.documents.find(function (d) {
+          return d.id === docId;
+        });
+        const pages = store.pagesByDocId[docId];
+        if (!docInfo || !pages) {
+          return makeResponse(404, { detail: 'Nie znaleziono dokumentu o podanym ID.' });
+        }
+        return makeResponse(200, summarizeDocument(docInfo, pages));
+      }
+    }
+
     // GET /api/documents/{doc_id}/pages/{page_number}
     if (upperMethod === 'GET') {
       const pageMatch = cleanPath.match(/^\/api\/documents\/([^/]+)\/pages\/([^/]+)$/);
@@ -1395,6 +1640,121 @@
         return c.document_id !== docId;
       });
       return makeResponse(200, { deleted: true, id: docId });
+    }
+
+    // POST /api/compare
+    if (upperMethod === 'POST' && cleanPath === '/api/compare') {
+      const startTime = nowMsPerf();
+      let payload = body;
+      if (typeof body === 'string') {
+        try {
+          payload = JSON.parse(body);
+        } catch (_err) {
+          return makeResponse(400, { detail: 'Nieprawidłowy format JSON żądania.' });
+        }
+      }
+
+      const question = String((payload && payload.question) || '').trim();
+      if (question.length < 2 || question.length > 1000) {
+        return makeResponse(422, { detail: 'Pytanie musi mieć od 2 do 1000 znaków.' });
+      }
+
+      const rlCheck = consumeRateLimit();
+      if (!rlCheck.allowed) {
+        analytics.rateLimitedRequests += 1;
+        return makeResponse(
+          429,
+          {
+            detail: rlCheck.detail,
+            retry_after_seconds: rlCheck.retryAfter,
+            rate_limit: rlCheck.rateLimit,
+          },
+          {
+            'Retry-After': rlCheck.retryAfter,
+            'X-RateLimit-Limit': rlCheck.rateLimit.limit_per_minute,
+            'X-RateLimit-Remaining': rlCheck.rateLimit.remaining_minute,
+            'X-RateLimit-Reset': rlCheck.rateLimit.reset_seconds,
+          }
+        );
+      }
+
+      const topKPerDoc = Math.max(
+        1,
+        Math.min(4, parseInt(payload && payload.top_k_per_doc, 10) || 2)
+      );
+      let targetDocs = store.documents.slice();
+      if (Array.isArray(payload && payload.document_ids)) {
+        const orderedIds = Array.from(new Set(payload.document_ids));
+        targetDocs = orderedIds
+          .map(function (id) {
+            return store.documents.find(function (d) {
+              return d.id === id;
+            });
+          })
+          .filter(Boolean);
+      }
+      targetDocs = targetDocs.slice(0, 6);
+
+      const allCitations = [];
+      const items = targetDocs.map(function (doc) {
+        const docChunks = store.chunks.filter(function (c) {
+          return c.document_id === doc.id;
+        });
+        const hits = searchChunks(question, docChunks, null, topKPerDoc);
+        const citations = hits.map(function (h) {
+          const cObj = {
+            document_id: h.chunk.document_id,
+            filename: h.chunk.filename,
+            page_number: h.chunk.page_number,
+            chunk_index: h.chunk.chunk_index,
+            excerpt: h.excerpt,
+            score: h.score,
+          };
+          allCitations.push(cObj);
+          return cObj;
+        });
+        const conf = computeConfidence(question, hits);
+        return {
+          document_id: doc.id,
+          filename: doc.filename,
+          found: hits.length > 0,
+          confidence_score: conf.score,
+          confidence_level: conf.level,
+          summary: synthesizeCompareSummary(question, hits),
+          citations: citations,
+        };
+      });
+
+      items.sort(function (a, b) {
+        if (a.found !== b.found) return a.found ? -1 : 1;
+        if (b.confidence_score !== a.confidence_score) {
+          return b.confidence_score - a.confidence_score;
+        }
+        return a.filename.localeCompare(b.filename);
+      });
+
+      const matchedDocs = items.filter(function (it) {
+        return it.found;
+      }).length;
+      const latencyMs = Number(Math.max(0.1, nowMsPerf() - startTime).toFixed(1));
+      recordAskAnalytics(matchedDocs > 0, latencyMs, allCitations);
+
+      return makeResponse(
+        200,
+        {
+          question: question,
+          latency_ms: latencyMs,
+          compared_count: items.length,
+          matched_documents: matchedDocs,
+          items: items,
+          rate_limit: rlCheck.rateLimit,
+        },
+        {
+          'X-RateLimit-Limit': rlCheck.rateLimit.limit_per_minute,
+          'X-RateLimit-Remaining': rlCheck.rateLimit.remaining_minute,
+          'X-RateLimit-Reset': rlCheck.rateLimit.reset_seconds,
+        }
+      );
     }
 
     // POST /api/ask
