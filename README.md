@@ -5,7 +5,7 @@
 ![RAG](https://img.shields.io/badge/RAG-BM25%20%2B%20TF--IDF-6366F1?style=flat-square)
 ![Docker](https://img.shields.io/badge/Docker-Non--Root-2496ED?style=flat-square&logo=docker&logoColor=white)
 ![LiveDemo](https://img.shields.io/badge/LiveDemo-GitHub%20Pages-0EA5E9?style=flat-square&logo=githubpages&logoColor=white)
-![Version](https://img.shields.io/badge/Wersja-1.2.0-8B5CF6?style=flat-square)
+![Version](https://img.shields.io/badge/Wersja-1.3.0-8B5CF6?style=flat-square)
 ![License](https://img.shields.io/badge/Licencja-MIT-10B981?style=flat-square)
 
 Aplikacja webowa klasy **RAG (Retrieval-Augmented Generation)** zbudowana w **Pythonie (FastAPI)**, która umożliwia przesyłanie firmowych plików PDF (cenników, regulaminów, procedur, dokumentacji technicznej) i zadawanie pytań w języku naturalnym. System zwraca **odpowiedzi osadzone wyłącznie w źródłach**, wskazując **dokładną nazwę dokumentu, numer strony oraz cytowany fragment tekstu**, a wbudowany **rate limiter per-IP** chroni zasoby oraz budżet API.
@@ -23,7 +23,9 @@ Aplikacja webowa klasy **RAG (Retrieval-Augmented Generation)** zbudowana w **Py
 
 - **Q&A dla plików PDF (przetwarzanie strona po stronie):** ekstrakcja tekstu z użyciem `pypdf` z zachowaniem dokładnych numerów stron (`1-indexed`) i podziałem na nakładające się fragmenty (chunking z overlapem).
 - **Dokładne cytowania źródeł i numerów stron:** każda odpowiedź zawiera listę źródeł (`[Dokument, str. X]`), współczynnik dopasowania oraz rozwijany cytat z oryginalnego dokumentu. Brak pasujących informacji skutkuje jawnym komunikatem (`found_in_documents: false`) zamiast halucynacji.
-- **Wyszukiwanie pełnotekstowe fraz (`POST /api/search`, v1.2.0):** błyskawiczne wyszukiwanie fraz w panelu bocznym (*Szukaj w dokumentach*, odporne na polskie znaki diakrytyczne i wielkość liter) z kontekstowym wycinkiem, bezpiecznym podświetleniem (`<mark>`) i 1-kliknięciowym przejściem do wskazanej strony w **Page Inspectorze**.
+- **Analiza i streszczenie PDF (`GET /api/documents/{doc_id}/summary`, v1.3.0):** 1-kliknięciowy przycisk *Podsumuj* przy każdym dokumencie otwiera streszczenie z liczbą słów, szacowanym czasem czytania, najważniejszymi punktami wg stron, automatyczną ekstrakcją faktów (`kwota`, `procent`, `termin`, `kontakt`, `standard`) podlinkowanych do **Page Inspectora** oraz 3 proponowanymi pytaniami startowymi.
+- **Tryb porównania dokumentów (`POST /api/compare`, v1.3.0):** przełącznik *Zapytaj AI* / *Porównaj dokumenty* pozwala zadać jedno pytanie równolegle przez wiele plików PDF i obejrzeć porównanie wyników obok siebie (status dopasowania, pewność `%`, streszczenie, klikalne cytaty stron, kopiowanie porównania oraz zapis w raporcie Markdown `.md`).
+- **Wyszukiwanie pełnotekstowe fraz + skrót `Ctrl+K` (`POST /api/search`, v1.2.0 / v1.3.0):** błyskawiczne wyszukiwanie fraz w panelu bocznym (*Szukaj w dokumentach*, wywoływane skrótem `Ctrl+K` / `Cmd+K`, odporne na polskie znaki diakrytyczne i wielkość liter) z kontekstowym wycinkiem, bezpiecznym podświetleniem (`<mark>`) i 1-kliknięciowym przejściem do wskazanej strony w **Page Inspectorze**.
 - **Wskaźnik pewności odpowiedzi i inteligentne pytania uzupełniające (v1.2.0):** każda odpowiedź zwraca skalibrowany wskaźnik pewności (`confidence_score` / `confidence_level`: wysoka / średnia / niska) oraz 2–3 klikalne pytania uzupełniające (*Zapytaj dalej*, `suggested_followups`) osadzone w cytowanych dokumentach.
 - **Panel Statystyk RAG na żywo (`GET /api/analytics`, v1.2.0):** modal *Statystyki* prezentuje w czasie rzeczywistym kluczowe KPI (liczba zapytań AI, skuteczność źródeł `%`, średni czas odpowiedzi `ms`, blokady limitu `429`, wyszukiwania fraz) oraz ranking najczęściej cytowanych dokumentów — wyłącznie w pamięci, bez logowania PII, treści pytań ani kluczy API.
 - **Podgląd pełnej strony źródłowej (`Page Inspector`, v1.1.0):** jednym kliknięciem (*Podgląd strony X* na karcie źródła lub *Podgląd* w panelu dokumentów) otworzysz pełną treść strony PDF z nawigacją *Poprzednia / Następna* oraz bezpiecznym podświetleniem dopasowanych terminów (`<mark>` bez `innerHTML`).
@@ -66,14 +68,16 @@ flowchart LR
 | Metoda | Ścieżka | Opis | Kody statusu |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/` | Interfejs webowy aplikacji (`static/index.html`) | `200` |
-| `GET` | `/api/health` | Lekki healthcheck dla chmury (`status`, `mode`, `documents_count`, `version: "1.2.0"`) | `200` |
+| `GET` | `/api/health` | Lekki healthcheck dla chmury (`status`, `mode`, `documents_count`, `version: "1.3.0"`) | `200` |
 | `GET` | `/api/status` | Aktywny tryb LLM, model, statystyki bazy dokumentów i stan limitu zapytań | `200` |
 | `GET` | `/api/documents` | Lista wszystkich zaindeksowanych dokumentów PDF wraz z liczbą stron i chunków | `200` |
 | `GET` | `/api/documents/{doc_id}/pages/{page_number}` | Pełna treść wskazanej strony PDF dla Page Inspectora (`document_id`, `filename`, `page_number`, `total_pages`, `text`) | `200`, `404` |
+| `GET` | `/api/documents/{doc_id}/summary` | Strukturalne streszczenie dokumentu PDF (`word_count`, `estimated_read_minutes`, `key_highlights`, `extracted_facts`, `suggested_questions`) | `200`, `404` |
 | `POST` | `/api/documents/upload` | Upload i indeksacja pliku PDF (`multipart/form-data`, pole `file`) | `201`, `400`, `413`, `429` |
 | `POST` | `/api/documents/load-samples` | Załadowanie przykładowych plików PDF z katalogu `sample_docs/` | `200` |
 | `DELETE` | `/api/documents/{doc_id}` | Usunięcie wybranego dokumentu z indeksu | `200`, `404` |
 | `POST` | `/api/ask` | Zadanie pytania (`question`, `document_ids`, `top_k`) — odpowiedź, cytowania, pewność (`confidence_score`/`confidence_level`), `suggested_followups` oraz metryki (`latency_ms`, `searched_chunks`) | `200`, `422`, `429`, `502` |
+| `POST` | `/api/compare` | Porównanie wielu dokumentów dla jednego pytania (`question`, `document_ids`, `top_k_per_doc`) — osobne wyniki, pewność, cytowania oraz nagłówki `X-RateLimit-*` | `200`, `422`, `429` |
 | `POST` | `/api/search` | Wyszukiwanie pełnotekstowe fraz (`query`, `document_ids`, `limit`, odporne na polskie znaki) zwracające trafienia per strona ze `snippet` i `match_count` | `200`, `422` |
 | `GET` | `/api/analytics` | Statystyki sesji RAG na żywo (`total_queries`, `grounding_rate_pct`, `avg_latency_ms`, `rate_limited_requests`, `search_queries`, `top_cited_documents`; bez PII) | `200` |
 

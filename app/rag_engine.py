@@ -8,7 +8,15 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Iterable, Literal, Optional
 
-from app.models import ChunkRecord, Citation, DocumentInfo, SearchHit
+from app.models import (
+    ChunkRecord,
+    Citation,
+    DocumentInfo,
+    DocumentSummaryResponse,
+    ExtractedFact,
+    PageHighlight,
+    SearchHit,
+)
 
 _POLISH_FOLD_TABLE = str.maketrans(
     {
@@ -619,3 +627,278 @@ def generate_followup_questions(
             break
 
     return selected
+
+
+_SUMMARY_SOFT_WRAP_RE = re.compile(r"(?<![.!?:])\n(?!\s*(?:•|-|\*|\d+\.\s))")
+_SUMMARY_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?=[A-ZĄĆĘŁŃÓŚŹŻ0-9])")
+
+_FACT_PATTERNS: tuple[tuple[Literal["kwota", "procent", "termin", "kontakt", "standard"], re.Pattern[str]], ...] = (
+    (
+        "kwota",
+        re.compile(
+            r"\b\d{1,3}(?:[ \u00a0]\d{3})*(?:[.,]\d{1,2})?\s*(?:PLN|EUR|USD|zł)"
+            r"(?:\s+(?:netto|brutto))?(?:\s*/\s*(?:mies(?:\.|iąc)?|rok|godz(?:\.)?|h|dobę))?",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "procent",
+        re.compile(r"\b\d{1,3}(?:[.,]\d{1,2})?\s*%"),
+    ),
+    (
+        "termin",
+        re.compile(
+            r"(?:"
+            r"\bco\s+\d+\s+(?:godzin(?:y|ę)?|minut(?:y)?|dni|miesi[eę]c(?:y|e)?|lat(?:a)?)\b"
+            r"|\b\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}\b"
+            r"|\b\d+\s+(?:godzin(?:y|ę)?(?:\s+robocz(?:ych|e))?|minut(?:y)?|dni(?:\s+(?:w\s+tygodniu|robocz(?:ych|e)|kalendarzow(?:ych|e)))?|lat(?:a)?|miesi[eę]c(?:y|e)?)\b"
+            r"|\b\d+-miesi[eę]czn[aąe]\b"
+            r"|\b24/7(?:/365)?\b"
+            r")",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "kontakt",
+        re.compile(r"\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b"),
+    ),
+    (
+        "standard",
+        re.compile(
+            r"\b(?:AES-256|AES-128|TLS\s*1\.[23]|RODO|GDPR|UODO|ISO\s*27001|SOC\s*2"
+            r"|OWASP(?:\s+ASVS)?|MFA/2FA|MFA|2FA|FIDO2(?:/WebAuthn)?|HSTS|SLA|VPN|KSeF|SAST/DAST)\b"
+        ),
+    ),
+)
+
+_HIGHLIGHT_SIGNAL_RE = re.compile(
+    r"\d+|%|PLN|EUR|USD|VAT|SLA|MFA|2FA|VPN|24/7|AES-256|TLS|RODO|UODO|IOD|@|:",
+    re.IGNORECASE,
+)
+
+
+def _is_boilerplate_line(line: str) -> bool:
+    low = line.lower()
+    if "dokument demonstracyjny" in low:
+        return True
+    if low.startswith("strona ") and " z " in low:
+        return True
+    if " | " in line or line.startswith("|"):
+        return True
+    return False
+
+
+def _extract_page_highlights(page_number: int, raw_text: str, max_per_page: int = 2) -> list[PageHighlight]:
+    """Select 1-2 substantive highlight sentences from a single page."""
+    # Filter out boilerplate running header/footer lines before reflowing.
+    kept_lines = [
+        ln.strip()
+        for ln in raw_text.splitlines()
+        if ln.strip() and not _is_boilerplate_line(ln.strip())
+    ]
+    if not kept_lines:
+        return []
+
+    reflowed = _SUMMARY_SOFT_WRAP_RE.sub(" ", "\n".join(kept_lines))
+    candidates: list[tuple[float, int, str]] = []
+    seen: set[str] = set()
+    order = 0
+
+    for block in reflowed.split("\n"):
+        block = block.strip()
+        if not block:
+            continue
+        for part in _SUMMARY_SENTENCE_SPLIT_RE.split(block):
+            cleaned = _WHITESPACE_COLLAPSE_RE.sub(" ", part).strip(" \t•-")
+            if len(cleaned) < 30 or _is_boilerplate_line(cleaned):
+                continue
+            key = cleaned.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+
+            score = 0.0
+            if _HIGHLIGHT_SIGNAL_RE.search(cleaned):
+                score += 2.0
+            if ":" in cleaned and not cleaned.endswith(":"):
+                score += 1.2
+            if 50 <= len(cleaned) <= 240:
+                score += 1.0
+            elif len(cleaned) > 240:
+                score += 0.4
+            if cleaned.endswith(":"):
+                score -= 2.0
+
+            candidates.append((score, order, cleaned))
+            order += 1
+
+    if not candidates:
+        return []
+
+    top = sorted(candidates, key=lambda item: (-item[0], item[1]))[:max_per_page]
+    top.sort(key=lambda item: item[1])  # preserve page reading order
+
+    highlights: list[PageHighlight] = []
+    for _, _, text in top:
+        clipped = text if len(text) <= 230 else text[:229].rstrip() + "…"
+        highlights.append(PageHighlight(page_number=page_number, text=clipped))
+    return highlights
+
+
+def _extract_document_facts(pages: dict[int, str], max_facts: int = 12) -> list[ExtractedFact]:
+    """Extract deduplicated structured facts across pages, balanced across all 5 categories."""
+    per_category: dict[str, list[ExtractedFact]] = {cat: [] for cat, _ in _FACT_PATTERNS}
+    seen_keys: set[tuple[str, str]] = set()
+
+    for page_num in sorted(pages.keys()):
+        raw_text = pages[page_num]
+        if not raw_text:
+            continue
+        cleaned_lines = [
+            ln.strip()
+            for ln in raw_text.splitlines()
+            if ln.strip() and not _is_boilerplate_line(ln.strip())
+        ]
+        normalized = _WHITESPACE_COLLAPSE_RE.sub(" ", " ".join(cleaned_lines)).strip()
+        if not normalized:
+            continue
+
+        for category, pattern in _FACT_PATTERNS:
+            for match in pattern.finditer(normalized):
+                value = _WHITESPACE_COLLAPSE_RE.sub(" ", match.group(0)).strip(" .,:;")
+                if not value:
+                    continue
+                dedup_key = (category, fold_polish(value))
+                if dedup_key in seen_keys:
+                    continue
+                seen_keys.add(dedup_key)
+                per_category[category].append(
+                    ExtractedFact(category=category, value=value, page_number=page_num)
+                )
+
+    # Balance facts across categories using round-robin so one category never crowds out others.
+    balanced: list[ExtractedFact] = []
+    cursors = {cat: 0 for cat, _ in _FACT_PATTERNS}
+    cat_order = [cat for cat, _ in _FACT_PATTERNS]
+
+    while len(balanced) < max_facts:
+        progressed = False
+        for cat in cat_order:
+            items = per_category[cat]
+            idx = cursors[cat]
+            if idx < len(items):
+                balanced.append(items[idx])
+                cursors[cat] = idx + 1
+                progressed = True
+                if len(balanced) >= max_facts:
+                    break
+        if not progressed:
+            break
+
+    balanced.sort(key=lambda f: (f.page_number, cat_order.index(f.category)))
+    return balanced
+
+
+def _build_document_starter_questions(
+    doc: DocumentInfo,
+    facts: list[ExtractedFact],
+    pages: dict[int, str],
+) -> list[str]:
+    """Generate 3 document-specific Polish starter questions."""
+    folded_name = fold_polish(doc.filename)
+    if "cennik" in folded_name:
+        return [
+            "Ile kosztuje pakiet Enterprise i jakie ma gwarantowane SLA?",
+            "Czy przysługuje rabat przy płatności rocznej i jaki jest termin płatności faktur?",
+            "Ile kosztuje migracja środowiska średniego do chmury oraz audyt gotowości?",
+        ]
+    if "regulamin" in folded_name or "procedur" in folded_name:
+        return [
+            "Ile dni w tygodniu można pracować zdalnie i jakie obowiązują core hours?",
+            "W jakim czasie należy zgłosić incydent bezpieczeństwa i na jaki adres?",
+            "W jakich godzinach działa wsparcie techniczne i ile trwa gwarancja?",
+        ]
+    if "rodo" in folded_name or "bezpieczenstw" in folded_name:
+        return [
+            "Jakie standardy szyfrowania (AES-256, TLS 1.3) i MFA obowiązują w firmie?",
+            "W jakim czasie zgłasza się naruszenie RODO do Prezesa UODO i jaki jest kontakt do IOD?",
+            "Jak często wykonywane są automatyczne backupy i ile wynosi okres retencji logów?",
+        ]
+
+    # Arbitrary user-uploaded PDF: derive tailored starter questions from facts/headings.
+    questions: list[str] = []
+    categories_present = {f.category for f in facts}
+    if "kwota" in categories_present or "procent" in categories_present:
+        questions.append(
+            f"Jakie kwoty, ceny lub stawki procentowe określono w dokumencie „{doc.filename}”?"
+        )
+    if "termin" in categories_present:
+        questions.append(
+            f"Jakie najważniejsze terminy, limity czasowe lub harmonogramy zawiera „{doc.filename}”?"
+        )
+    if "standard" in categories_present or "kontakt" in categories_present:
+        questions.append(
+            f"Jakie standardy, wymagania lub dane kontaktowe wskazano w „{doc.filename}”?"
+        )
+
+    # Extract a heading if we still need more starter questions.
+    if len(questions) < 3:
+        for page_num in sorted(pages.keys()):
+            for match in _HEADING_CANDIDATE_RE.finditer(pages[page_num]):
+                topic = match.group(1).strip(" .:-•")
+                if 5 <= len(topic) <= 55 and not _is_boilerplate_line(topic):
+                    questions.append(
+                        f"Co dokument „{doc.filename}” określa w zakresie: {topic}?"
+                    )
+                    break
+            if len(questions) >= 3:
+                break
+
+    fallbacks = [
+        f"Jakie są najważniejsze zasady i ustalenia w dokumencie „{doc.filename}”?",
+        f"Jakie wymagania, limity lub wyjątki opisano w „{doc.filename}”?",
+        f"Jakie kluczowe liczby i terminy zawiera dokument „{doc.filename}”?",
+    ]
+    for fb in fallbacks:
+        if len(questions) >= 3:
+            break
+        if fb not in questions:
+            questions.append(fb)
+
+    return questions[:3]
+
+
+def summarize_document(
+    doc: DocumentInfo,
+    pages: dict[int, str],
+) -> DocumentSummaryResponse:
+    """Build a structured Polish summary with page highlights, extracted facts, and starter questions."""
+    ordered_texts = [pages[p] for p in sorted(pages.keys()) if pages.get(p)]
+    full_text = "\n".join(ordered_texts)
+    word_count = len(re.findall(r"\S+", full_text))
+    estimated_read_minutes = max(1, round(word_count / 200))
+
+    max_highlights = 8
+    highlights: list[PageHighlight] = []
+    for page_num in sorted(pages.keys()):
+        if len(highlights) >= max_highlights:
+            break
+        remaining = max_highlights - len(highlights)
+        per_page_cap = min(2, remaining)
+        highlights.extend(
+            _extract_page_highlights(page_num, pages[page_num], max_per_page=per_page_cap)
+        )
+
+    extracted_facts = _extract_document_facts(pages, max_facts=12)
+    suggested_questions = _build_document_starter_questions(doc, extracted_facts, pages)
+
+    return DocumentSummaryResponse(
+        document_id=doc.id,
+        filename=doc.filename,
+        page_count=doc.page_count,
+        word_count=word_count,
+        estimated_read_minutes=estimated_read_minutes,
+        key_highlights=highlights,
+        extracted_facts=extracted_facts,
+        suggested_questions=suggested_questions,
+    )

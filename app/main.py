@@ -18,8 +18,12 @@ from app.models import (
     AnalyticsResponse,
     AskRequest,
     AskResponse,
+    CompareRequest,
+    CompareResponse,
     DeleteDocumentResponse,
+    DocumentComparisonItem,
     DocumentsListResponse,
+    DocumentSummaryResponse,
     HealthResponse,
     LoadSamplesResponse,
     PageContentResponse,
@@ -34,6 +38,7 @@ from app.rag_engine import (
     compute_confidence,
     generate_followup_questions,
     search_pages,
+    summarize_document,
 )
 from app.rate_limiter import SlidingWindowRateLimiter, extract_client_ip
 from app.storage import DocumentStorage
@@ -225,6 +230,20 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             text=page_text,
         )
 
+    @app.get(
+        "/api/documents/{doc_id}/summary",
+        response_model=DocumentSummaryResponse,
+    )
+    async def get_document_summary(doc_id: str) -> DocumentSummaryResponse:
+        result = storage.get_document_pages_map(doc_id)
+        if result is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Nie znaleziono dokumentu o identyfikatorze '{doc_id}'.",
+            )
+        doc_info, pages_map = result
+        return summarize_document(doc_info, pages_map)
+
     @app.delete("/api/documents/{doc_id}", response_model=DeleteDocumentResponse)
     async def delete_document(doc_id: str) -> DeleteDocumentResponse:
         deleted = storage.delete_document(doc_id)
@@ -325,6 +344,101 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             total_matches=total_matches,
             latency_ms=latency_ms,
             results=hits,
+        )
+
+    @app.post("/api/compare", response_model=CompareResponse)
+    async def compare_documents(
+        request: Request,
+        payload: CompareRequest,
+    ):
+        client_ip = extract_client_ip(request)
+        allowed, rate_info, retry_after = rate_limiter.check_and_consume(client_ip)
+        if not allowed:
+            analytics.record_rate_limit()
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "detail": (
+                        f"Przekroczono limit zapytań ({cfg.rate_limit_per_minute}/min "
+                        f"lub {cfg.rate_limit_per_day}/dzień). Spróbuj ponownie za {retry_after} s."
+                    ),
+                    "retry_after_seconds": retry_after,
+                    "rate_limit": rate_info.model_dump(),
+                },
+                headers=rate_limiter.headers_for(rate_info, retry_after=retry_after),
+            )
+
+        started_at = time.perf_counter()
+        if payload.document_ids is None:
+            target_docs = storage.list_documents()[:6]
+        else:
+            target_docs = []
+            for doc_id in dict.fromkeys(payload.document_ids):
+                doc = storage.get_document(doc_id)
+                if doc is not None:
+                    target_docs.append(doc)
+                if len(target_docs) >= 6:
+                    break
+
+        items: list[DocumentComparisonItem] = []
+        all_cited_filenames: list[str] = []
+
+        for doc in target_docs:
+            doc_chunks = storage.get_chunks([doc.id])
+            hits = rag_engine.search(
+                question=payload.question,
+                chunks=doc_chunks,
+                document_ids=[doc.id],
+                top_k=payload.top_k_per_doc,
+            )
+            citations = [hit.to_citation() for hit in hits]
+            conf_score, conf_level = compute_confidence(payload.question, citations)
+            if hits:
+                summary = llm_client.synthesize_comparison_summary(
+                    payload.question,
+                    hits,
+                    max_points=2,
+                )
+                all_cited_filenames.extend(c.filename for c in citations)
+            else:
+                summary = "Brak wzmianki w tym dokumencie."
+
+            items.append(
+                DocumentComparisonItem(
+                    document_id=doc.id,
+                    filename=doc.filename,
+                    found=bool(hits),
+                    confidence_score=conf_score,
+                    confidence_level=conf_level,
+                    summary=summary,
+                    citations=citations,
+                )
+            )
+
+        items.sort(
+            key=lambda item: (not item.found, -item.confidence_score, item.filename.lower())
+        )
+        matched_documents = sum(1 for item in items if item.found)
+        latency_ms = round((time.perf_counter() - started_at) * 1000.0, 1)
+
+        analytics.record_ask(
+            found=matched_documents > 0,
+            latency_ms=latency_ms,
+            citation_filenames=all_cited_filenames,
+        )
+
+        response_model = CompareResponse(
+            question=payload.question,
+            latency_ms=latency_ms,
+            compared_count=len(items),
+            matched_documents=matched_documents,
+            items=items,
+            rate_limit=rate_info,
+        )
+        return JSONResponse(
+            status_code=200,
+            content=response_model.model_dump(),
+            headers=rate_limiter.headers_for(rate_info),
         )
 
     @app.get("/api/analytics", response_model=AnalyticsResponse)

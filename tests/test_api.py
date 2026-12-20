@@ -83,7 +83,7 @@ def test_root_static_health_status_and_sample_documents(tmp_path: Path) -> None:
         assert hdata["status"] == "ok"
         assert hdata["mode"] == "demo"
         assert hdata["documents_count"] == 3
-        assert hdata["version"] == "1.2.0"
+        assert hdata["version"] == "1.3.0"
 
         # GET /api/status
         status = client.get("/api/status")
@@ -520,5 +520,132 @@ def test_full_text_phrase_search_and_analytics_endpoints(tmp_path: Path) -> None
         serialized_state = str(app.state.analytics.__dict__)
         assert "szarlotk" not in serialized_state
         assert "Enterprise" not in serialized_state
+
+
+def test_document_summary_endpoint(tmp_path: Path) -> None:
+    app = create_app(_make_settings(tmp_path, rate_limit_per_minute=20))
+    with TestClient(app) as client:
+        docs = client.get("/api/documents").json()["documents"]
+        assert len(docs) == 3
+
+        valid_categories = {"kwota", "procent", "termin", "kontakt", "standard"}
+        for doc in docs:
+            resp = client.get(f"/api/documents/{doc['id']}/summary")
+            assert resp.status_code == 200
+            data = resp.json()
+            assert data["document_id"] == doc["id"]
+            assert data["filename"] == doc["filename"]
+            assert data["page_count"] == doc["page_count"]
+            assert data["word_count"] > 50
+            assert data["estimated_read_minutes"] >= 1
+            assert 1 <= len(data["key_highlights"]) <= 8
+            assert 1 <= len(data["extracted_facts"]) <= 12
+            assert all(f["category"] in valid_categories for f in data["extracted_facts"])
+            assert all(1 <= f["page_number"] <= doc["page_count"] for f in data["extracted_facts"])
+            assert len(data["suggested_questions"]) == 3
+
+        # 404 on nonexistent document
+        missing = client.get("/api/documents/does-not-exist/summary")
+        assert missing.status_code == 404
+
+        # Works for newly uploaded custom PDFs as well
+        custom_bytes = _create_custom_pdf_bytes(tmp_path, "Custom_Summary.pdf")
+        up = client.post(
+            "/api/documents/upload",
+            files={"file": ("Custom_Summary.pdf", custom_bytes, "application/pdf")},
+        )
+        assert up.status_code == 201
+        cid = up.json()["document"]["id"]
+        csum = client.get(f"/api/documents/{cid}/summary")
+        assert csum.status_code == 200
+        cdata = csum.json()
+        assert cdata["page_count"] == 2
+        assert len(cdata["suggested_questions"]) == 3
+
+
+def test_cross_document_compare_endpoint_and_rate_limiting(tmp_path: Path) -> None:
+    app = create_app(_make_settings(tmp_path, rate_limit_per_minute=3, rate_limit_per_day=50))
+    with TestClient(app) as client:
+        docs = client.get("/api/documents").json()["documents"]
+        cennik_id = next(d["id"] for d in docs if d["filename"] == "Cennik_Uslug_IT_2026.pdf")
+
+        # 1. Cross-document compare across all 3 documents
+        r1 = client.post(
+            "/api/compare",
+            json={
+                "question": "Jakie są zasady bezpieczeństwa, RODO, MFA i zgłaszania naruszeń?",
+                "document_ids": None,
+                "top_k_per_doc": 2,
+            },
+        )
+        assert r1.status_code == 200
+        assert r1.headers["X-RateLimit-Limit"] == "3"
+        assert r1.headers["X-RateLimit-Remaining"] == "2"
+        assert "X-RateLimit-Reset" in r1.headers
+
+        d1 = r1.json()
+        assert d1["compared_count"] == 3
+        assert d1["matched_documents"] >= 1
+        assert d1["latency_ms"] >= 0.0
+        assert len(d1["items"]) == 3
+
+        # Found items sorted first by confidence_score desc, then unmatched items
+        found_flags = [it["found"] for it in d1["items"]]
+        assert found_flags == sorted(found_flags, reverse=True)
+        found_scores = [it["confidence_score"] for it in d1["items"] if it["found"]]
+        assert found_scores == sorted(found_scores, reverse=True)
+        for it in d1["items"]:
+            if not it["found"]:
+                assert it["citations"] == []
+                assert it["confidence_level"] == "none"
+                assert "Brak wzmianki" in it["summary"]
+
+        # 2. Filtered & deduplicated document_ids
+        r2 = client.post(
+            "/api/compare",
+            json={
+                "question": "Ile kosztuje pakiet Enterprise?",
+                "document_ids": [cennik_id, cennik_id],
+                "top_k_per_doc": 2,
+            },
+        )
+        assert r2.status_code == 200
+        d2 = r2.json()
+        assert d2["compared_count"] == 1
+        assert d2["matched_documents"] == 1
+        assert d2["items"][0]["document_id"] == cennik_id
+
+        # 3. Validation error on blank/short question (does not burn quota)
+        assert client.post("/api/compare", json={"question": "a"}).status_code == 422
+        assert client.post("/api/compare", json={"question": "   "}).status_code == 422
+
+        # 4. 3rd request succeeds, 4th triggers HTTP 429 + Retry-After + analytics counter
+        r3 = client.post("/api/compare", json={"question": "Ile wynosi podatek VAT?"})
+        assert r3.status_code == 200
+        assert r3.headers["X-RateLimit-Remaining"] == "0"
+
+        r4 = client.post("/api/compare", json={"question": "Ile wynosi podatek VAT?"})
+        assert r4.status_code == 429
+        assert "Retry-After" in r4.headers
+        assert int(r4.headers["Retry-After"]) >= 1
+        b4 = r4.json()
+        assert b4["retry_after_seconds"] >= 1
+        assert b4["rate_limit"]["remaining_minute"] == 0
+
+        # Analytics records compare queries and 429 lockout
+        an = client.get("/api/analytics").json()
+        assert an["total_queries"] == 3
+        assert an["rate_limited_requests"] == 1
+
+    # 5. Empty store returns clean 200 with compared_count=0
+    empty_app = create_app(_make_settings(tmp_path / "empty", auto_load_samples=False))
+    with TestClient(empty_app) as empty_client:
+        rempty = empty_client.post("/api/compare", json={"question": "Czy jest cennik?"})
+        assert rempty.status_code == 200
+        ed = rempty.json()
+        assert ed["compared_count"] == 0
+        assert ed["matched_documents"] == 0
+        assert ed["items"] == []
+
 
 

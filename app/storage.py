@@ -182,6 +182,22 @@ class DocumentStorage:
         with self._lock:
             return self._documents.get(doc_id)
 
+    def get_document_pages_map(
+        self,
+        doc_id: str,
+    ) -> Optional[tuple[DocumentInfo, dict[int, str]]]:
+        """Return (DocumentInfo, {page_number: page_text}) for a document, or None if missing."""
+        with self._lock:
+            doc = self._documents.get(doc_id)
+            if doc is None:
+                return None
+            page_map = self._pages_by_doc.get(doc_id)
+            if not page_map:
+                page_map = self._reconstruct_pages_from_chunks(
+                    self._chunks_by_doc.get(doc_id, [])
+                )
+            return doc, dict(page_map)
+
     def get_page_content(self, doc_id: str, page_number: int) -> Optional[tuple[DocumentInfo, str]]:
         """Return (DocumentInfo, page_text) for a valid 1-indexed page, or None if missing/out of range."""
         with self._lock:

@@ -23,6 +23,7 @@ from app.rag_engine import (
     fold_polish,
     generate_followup_questions,
     search_pages,
+    summarize_document,
 )
 from scripts.generate_sample_pdfs import PageBlock, write_pdf
 
@@ -378,4 +379,52 @@ def test_confidence_scoring_and_followup_generation(sample_chunks: list[ChunkRec
     # Follow-ups work for arbitrary non-sample uploaded PDFs too
     custom_followups = generate_followup_questions("Co zawiera ten dokument?", [weak_cit])
     assert 1 <= len(custom_followups) <= 3
+
+
+def test_summarize_document_extracts_highlights_facts_and_questions() -> None:
+    _, cennik_pages = extract_pages(CENNIK_PDF.read_bytes())
+    cennik_doc = DocumentInfo(
+        id="sample-cennik",
+        filename=CENNIK_PDF.name,
+        page_count=3,
+        chunk_count=10,
+        size_bytes=CENNIK_PDF.stat().st_size,
+        is_sample=True,
+        uploaded_at="2026-01-01T00:00:00Z",
+    )
+    c_summary = summarize_document(cennik_doc, dict(cennik_pages))
+    assert c_summary.document_id == "sample-cennik"
+    assert c_summary.page_count == 3
+    assert c_summary.word_count > 100
+    assert c_summary.estimated_read_minutes >= 1
+    assert 1 <= len(c_summary.key_highlights) <= 8
+    assert all(1 <= h.page_number <= 3 for h in c_summary.key_highlights)
+    assert all("Dokument demonstracyjny" not in h.text for h in c_summary.key_highlights)
+    assert 1 <= len(c_summary.extracted_facts) <= 12
+    c_categories = {f.category for f in c_summary.extracted_facts}
+    assert "kwota" in c_categories
+    assert "procent" in c_categories
+    assert len(c_summary.suggested_questions) == 3
+
+    _, rodo_pages = extract_pages(RODO_PDF.read_bytes())
+    rodo_doc = DocumentInfo(
+        id="sample-rodo",
+        filename=RODO_PDF.name,
+        page_count=3,
+        chunk_count=9,
+        size_bytes=RODO_PDF.stat().st_size,
+        is_sample=True,
+        uploaded_at="2026-01-01T00:00:00Z",
+    )
+    r_summary = summarize_document(rodo_doc, dict(rodo_pages))
+    r_categories = {f.category for f in r_summary.extracted_facts}
+    assert "kontakt" in r_categories
+    assert "standard" in r_categories
+    assert "termin" in r_categories
+    assert any(
+        f.category == "kontakt" and "iod@cloudcraft.pl" in f.value and f.page_number == 1
+        for f in r_summary.extracted_facts
+    )
+    assert len(r_summary.suggested_questions) == 3
+
 

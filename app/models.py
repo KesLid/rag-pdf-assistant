@@ -149,6 +149,73 @@ class PageContentResponse(BaseModel):
     text: str
 
 
+class PageHighlight(BaseModel):
+    """Key highlight sentence extracted from a specific 1-indexed PDF page."""
+
+    page_number: int = Field(..., ge=1)
+    text: str
+
+
+class ExtractedFact(BaseModel):
+    """Structured fact extracted from a PDF with exact source page."""
+
+    category: Literal["kwota", "procent", "termin", "kontakt", "standard"]
+    value: str
+    page_number: int = Field(..., ge=1)
+
+
+class DocumentSummaryResponse(BaseModel):
+    """Response payload for GET /api/documents/{doc_id}/summary."""
+
+    document_id: str
+    filename: str
+    page_count: int = Field(..., ge=1)
+    word_count: int = Field(..., ge=0)
+    estimated_read_minutes: int = Field(..., ge=1)
+    key_highlights: list[PageHighlight] = Field(default_factory=list)
+    extracted_facts: list[ExtractedFact] = Field(default_factory=list)
+    suggested_questions: list[str] = Field(default_factory=list)
+
+
+class CompareRequest(BaseModel):
+    """Request payload for POST /api/compare."""
+
+    question: str = Field(..., min_length=2, max_length=1000)
+    document_ids: Optional[list[str]] = None
+    top_k_per_doc: int = Field(default=2, ge=1, le=4)
+
+    @field_validator("question")
+    @classmethod
+    def validate_compare_question_not_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Pytanie do porównania musi zawierać co najmniej 2 znaki.")
+        return cleaned
+
+
+class DocumentComparisonItem(BaseModel):
+    """Comparison result for a single document in POST /api/compare."""
+
+    document_id: str
+    filename: str
+    found: bool
+    confidence_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    confidence_level: Literal["high", "medium", "low", "none"] = "none"
+    summary: str
+    citations: list[Citation] = Field(default_factory=list)
+
+
+class CompareResponse(BaseModel):
+    """Response payload for POST /api/compare."""
+
+    question: str
+    latency_ms: float = Field(default=0.0, ge=0.0)
+    compared_count: int = Field(..., ge=0)
+    matched_documents: int = Field(..., ge=0)
+    items: list[DocumentComparisonItem] = Field(default_factory=list)
+    rate_limit: RateLimitInfo
+
+
 class HealthResponse(BaseModel):
     """Response payload for GET /api/health."""
 

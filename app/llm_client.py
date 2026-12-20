@@ -206,6 +206,70 @@ class MultiModeLLMClient:
             + "\n".join(bullet_lines)
         )
 
+    @classmethod
+    def synthesize_comparison_summary(
+        cls,
+        question: str,
+        hits: list[RetrievedChunk],
+        max_points: int = 2,
+    ) -> str:
+        """Build a concise extractive summary for a single document inside /api/compare."""
+        if not hits:
+            return "Brak wzmianki w tym dokumencie."
+
+        query_stems = set(tokenize_content_words(question))
+        query_terms = set(tokenize_terms(question, include_synonyms=True))
+        scored: list[tuple[float, str, int]] = []
+        seen: set[str] = set()
+
+        for hit_rank, hit in enumerate(hits):
+            for seg in cls._extract_sentences(hit.chunk.text):
+                norm_key = seg.lower()
+                if norm_key in seen:
+                    continue
+                seen.add(norm_key)
+                if (
+                    "dokument demonstracyjny" in norm_key
+                    or norm_key.startswith("strona ")
+                    or " | " in seg
+                    or seg.startswith("|")
+                ):
+                    continue
+                seg_stems = set(tokenize_content_words(seg))
+                seg_terms = set(tokenize_terms(seg, include_synonyms=True))
+                direct_overlap = len(seg_stems & query_stems)
+                syn_overlap = len(
+                    {t for t in (seg_terms & query_terms) if t.startswith("syn_")}
+                )
+                if direct_overlap == 0 and syn_overlap == 0 and hit_rank > 0:
+                    continue
+                fact_bonus = 1.2 if _FACT_SIGNAL_RE.search(seg) else 0.0
+                length_bonus = 0.35 if len(seg) >= 42 else -0.6
+                lead_in_penalty = -1.5 if seg.endswith(":") else 0.0
+                score = (
+                    (direct_overlap * 2.2)
+                    + (syn_overlap * 1.1)
+                    + (hit.score * 1.5)
+                    + fact_bonus
+                    + length_bonus
+                    + lead_in_penalty
+                    - (hit_rank * 0.15)
+                )
+                scored.append((score, seg, hit.chunk.page_number))
+
+        scored.sort(key=lambda item: item[0], reverse=True)
+        selected: list[str] = []
+        for _, seg, page_num in scored[:max_points]:
+            clipped = seg if len(seg) <= 260 else seg[:259].rstrip() + "…"
+            selected.append(f"{clipped} [str. {page_num}]")
+
+        if not selected:
+            top = hits[0]
+            excerpt = top.excerpt if len(top.excerpt) <= 260 else top.excerpt[:259].rstrip() + "…"
+            selected.append(f"{excerpt} [str. {top.chunk.page_number}]")
+
+        return "\n".join(f"• {line}" for line in selected) if len(selected) > 1 else selected[0]
+
     async def _call_gemini(
         self,
         question: str,

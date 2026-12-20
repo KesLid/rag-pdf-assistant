@@ -48,6 +48,8 @@
       highlightTerms: [],
     },
     analyticsOpen: false,
+    summaryOpen: false,
+    queryMode: 'ask', // 'ask' | 'compare'
     searchDebounceId: null,
     lastSearchQuery: '',
   };
@@ -78,6 +80,7 @@
     uploadProgressLabel: document.getElementById('upload-progress-label'),
     loadSamplesBtn: document.getElementById('load-samples-btn'),
     docSearchInput: document.getElementById('doc-search-input'),
+    docSearchKbd: document.getElementById('doc-search-kbd'),
     docSearchClear: document.getElementById('doc-search-clear'),
     docSearchMeta: document.getElementById('doc-search-meta'),
     docSearchResults: document.getElementById('doc-search-results'),
@@ -131,6 +134,8 @@
 
     // Composer
     askForm: document.getElementById('ask-form'),
+    modeAskBtn: document.getElementById('mode-ask-btn'),
+    modeCompareBtn: document.getElementById('mode-compare-btn'),
     composerScopeIndicator: document.getElementById('composer-scope-indicator'),
     composerScopeText: document.getElementById('composer-scope-text'),
     composerRateHint: document.getElementById('composer-rate-hint'),
@@ -165,6 +170,13 @@
     kpiRateLimited: document.getElementById('kpi-rate-limited'),
     analyticsTopDocs: document.getElementById('analytics-top-docs'),
     analyticsDocsEmpty: document.getElementById('analytics-docs-empty'),
+
+    // Document Summary Modal ("Analiza dokumentu")
+    summaryModal: document.getElementById('summary-modal'),
+    summaryModalTitle: document.getElementById('summary-modal-title'),
+    summaryModalStats: document.getElementById('summary-modal-stats'),
+    summaryModalClose: document.getElementById('summary-modal-close'),
+    summaryModalContent: document.getElementById('summary-modal-content'),
 
     // Toasts
     toastStack: document.getElementById('toast-stack'),
@@ -813,8 +825,8 @@
 
       info.appendChild(meta);
 
-      const actions = document.createElement('div');
-      actions.className = 'doc-actions';
+      const itemActionsRow = document.createElement('div');
+      itemActionsRow.className = 'doc-item-actions-row';
 
       const previewBtn = document.createElement('button');
       previewBtn.type = 'button';
@@ -830,6 +842,24 @@
         openPageInspector(doc.id, 1, doc.filename, '');
       });
 
+      const summaryBtn = document.createElement('button');
+      summaryBtn.type = 'button';
+      summaryBtn.className = 'doc-summary-btn';
+      summaryBtn.setAttribute('aria-label', 'Podsumuj dokument ' + doc.filename);
+      summaryBtn.title = 'Analiza dokumentu i kluczowe fakty';
+      summaryBtn.appendChild(createIcon('icon-file-text', 'icon-xs'));
+      const summaryLabel = document.createElement('span');
+      summaryLabel.textContent = 'Podsumuj';
+      summaryBtn.appendChild(summaryLabel);
+      summaryBtn.addEventListener('click', function () {
+        closeMobileSidebar();
+        openSummaryModal(doc);
+      });
+
+      itemActionsRow.appendChild(previewBtn);
+      itemActionsRow.appendChild(summaryBtn);
+      info.appendChild(itemActionsRow);
+
       const deleteBtn = document.createElement('button');
       deleteBtn.type = 'button';
       deleteBtn.className = 'doc-delete-btn';
@@ -840,12 +870,9 @@
         handleDeleteDocument(doc, deleteBtn);
       });
 
-      actions.appendChild(previewBtn);
-      actions.appendChild(deleteBtn);
-
       li.appendChild(checkboxWrap);
       li.appendChild(info);
-      li.appendChild(actions);
+      li.appendChild(deleteBtn);
       els.documentsList.appendChild(li);
     });
 
@@ -1490,6 +1517,304 @@
      Ask Question Flow
      ========================================================================== */
 
+  function setQueryMode(mode) {
+    const resolved = mode === 'compare' ? 'compare' : 'ask';
+    state.queryMode = resolved;
+    const isCompare = resolved === 'compare';
+
+    if (els.modeAskBtn) {
+      els.modeAskBtn.classList.toggle('is-active', !isCompare);
+      els.modeAskBtn.setAttribute('aria-pressed', !isCompare ? 'true' : 'false');
+    }
+    if (els.modeCompareBtn) {
+      els.modeCompareBtn.classList.toggle('is-active', isCompare);
+      els.modeCompareBtn.setAttribute('aria-pressed', isCompare ? 'true' : 'false');
+    }
+
+    els.questionInput.placeholder = isCompare
+      ? 'Wpisz temat do porównania między dokumentami, np. bezpieczeństwo, SLA, terminy…'
+      : 'Zadaj pytanie o zawartość dokumentów PDF… (Enter — wyślij, Shift+Enter — nowa linia)';
+
+    updateSendControls();
+  }
+
+  function formatCopyComparison(data) {
+    const q = String((data && data.question) || '').trim();
+    const items = Array.isArray(data && data.items) ? data.items : [];
+    const lines = ['Porównanie dokumentów: ' + q, ''];
+    items.forEach(function (item, idx) {
+      const status = item.found
+        ? 'Znaleziono (pewność ' + formatScorePercent(item.confidence_score) + ')'
+        : 'Brak wzmianki';
+      lines.push(idx + 1 + '. ' + (item.filename || 'Dokument PDF') + ' — ' + status);
+      if (item.summary) {
+        lines.push('   ' + String(item.summary).replace(/\r?\n/g, '\n   '));
+      }
+      if (Array.isArray(item.citations) && item.citations.length) {
+        const pages = item.citations
+          .map(function (c) {
+            return 'str. ' + (c.page_number || '?');
+          })
+          .join(', ');
+        lines.push('   Źródła: ' + pages);
+      }
+      lines.push('');
+    });
+    return lines.join('\n').trim();
+  }
+
+  function renderCompareIntoCard(card, data, questionText) {
+    card.replaceChildren();
+    card.removeAttribute('aria-busy');
+    card.classList.remove('is-error');
+
+    const comparedCount = Number(data.compared_count) || 0;
+    const matchedDocs = Number(data.matched_documents) || 0;
+    const latencyStr =
+      typeof data.latency_ms === 'number'
+        ? (data.latency_ms < 10
+            ? data.latency_ms.toFixed(1).replace('.', ',')
+            : String(Math.round(data.latency_ms))) + ' ms'
+        : '';
+
+    const header = document.createElement('div');
+    header.className = 'answer-header';
+
+    const badges = document.createElement('div');
+    badges.className = 'answer-badges';
+
+    const statusBadge = document.createElement('span');
+    statusBadge.className =
+      'grounding-badge ' + (matchedDocs > 0 ? 'is-grounded' : 'is-ungrounded');
+    statusBadge.appendChild(createIcon('icon-columns', 'icon-xs'));
+    const statusText = document.createElement('span');
+    const docWord =
+      comparedCount === 1 ? 'dokument' : comparedCount >= 2 && comparedCount <= 4 ? 'dokumenty' : 'dokumentów';
+    statusText.textContent =
+      'Porównano ' + comparedCount + ' ' + docWord + ' · znaleziono w ' + matchedDocs;
+    statusBadge.appendChild(statusText);
+    badges.appendChild(statusBadge);
+
+    if (latencyStr) {
+      const metricsBadge = document.createElement('span');
+      metricsBadge.className = 'metrics-badge mono-num';
+      metricsBadge.appendChild(createIcon('icon-activity', 'icon-xs'));
+      const mSpan = document.createElement('span');
+      mSpan.textContent = latencyStr;
+      metricsBadge.appendChild(mSpan);
+      badges.appendChild(metricsBadge);
+    }
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'answer-copy-btn';
+    copyBtn.appendChild(createIcon('icon-copy', 'icon-xs'));
+    const copyLabel = document.createElement('span');
+    copyLabel.textContent = 'Kopiuj porównanie';
+    copyBtn.appendChild(copyLabel);
+    copyBtn.addEventListener('click', async function () {
+      try {
+        await copyTextToClipboard(formatCopyComparison(data));
+        copyBtn.classList.add('is-copied');
+        copyBtn.replaceChildren(createIcon('icon-check', 'icon-xs'));
+        const doneSpan = document.createElement('span');
+        doneSpan.textContent = 'Skopiowano!';
+        copyBtn.appendChild(doneSpan);
+        showToast('Skopiowano porównanie dokumentów.', 'success');
+        window.setTimeout(function () {
+          copyBtn.classList.remove('is-copied');
+          copyBtn.replaceChildren(createIcon('icon-copy', 'icon-xs'));
+          const resetSpan = document.createElement('span');
+          resetSpan.textContent = 'Kopiuj porównanie';
+          copyBtn.appendChild(resetSpan);
+        }, 2000);
+      } catch (_err) {
+        showToast('Nie udało się skopiować porównania.', 'error');
+      }
+    });
+
+    header.appendChild(badges);
+    header.appendChild(copyBtn);
+    card.appendChild(header);
+
+    const items = Array.isArray(data.items) ? data.items : [];
+    if (!items.length) {
+      const emptyBody = document.createElement('div');
+      emptyBody.className = 'answer-body';
+      const p = document.createElement('p');
+      p.textContent = 'Brak dokumentów do porównania.';
+      emptyBody.appendChild(p);
+      card.appendChild(emptyBody);
+      scrollToBottom();
+      return;
+    }
+
+    const grid = document.createElement('div');
+    grid.className = 'compare-grid';
+
+    items.forEach(function (item) {
+      const cell = document.createElement('section');
+      cell.className = 'compare-doc-item ' + (item.found ? 'is-matched' : 'is-unmatched');
+
+      const head = document.createElement('div');
+      head.className = 'compare-doc-head';
+
+      const title = document.createElement('h3');
+      title.className = 'compare-doc-title';
+      title.textContent = item.filename || 'Dokument PDF';
+
+      const badgeWrap = document.createElement('div');
+      badgeWrap.className = 'compare-doc-badges';
+
+      const foundBadge = document.createElement('span');
+      foundBadge.className =
+        'grounding-badge ' + (item.found ? 'is-grounded' : 'is-ungrounded');
+      foundBadge.textContent = item.found ? 'Znaleziono' : 'Brak wzmianki';
+      badgeWrap.appendChild(foundBadge);
+
+      const level = String(item.confidence_level || '').toLowerCase();
+      if (item.found && (level === 'high' || level === 'medium' || level === 'low')) {
+        const conf = document.createElement('span');
+        conf.className = 'confidence-badge mono-num level-' + level;
+        conf.textContent = 'Pewność ' + formatScorePercent(item.confidence_score);
+        badgeWrap.appendChild(conf);
+      }
+
+      head.appendChild(title);
+      head.appendChild(badgeWrap);
+      cell.appendChild(head);
+
+      const summaryDiv = document.createElement('div');
+      summaryDiv.className = 'compare-doc-summary';
+      renderFormattedAnswer(summaryDiv, item.summary || 'Brak wzmianki w tym dokumencie.');
+      cell.appendChild(summaryDiv);
+
+      const cites = Array.isArray(item.citations) ? item.citations : [];
+      if (cites.length > 0) {
+        const citesWrap = document.createElement('div');
+        citesWrap.className = 'compare-doc-citations';
+        const seenPages = new Set();
+        cites.forEach(function (cit) {
+          const pNum = cit.page_number || 1;
+          if (seenPages.has(pNum)) return;
+          seenPages.add(pNum);
+
+          const chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'compare-cite-chip mono-num';
+          chip.appendChild(createIcon('icon-book-open', 'icon-xs'));
+          const span = document.createElement('span');
+          span.textContent = 'Podgląd strony ' + pNum;
+          chip.appendChild(span);
+          chip.addEventListener('click', function () {
+            openPageInspector(
+              cit.document_id || item.document_id,
+              pNum,
+              cit.filename || item.filename,
+              questionText || cit.excerpt || ''
+            );
+          });
+          citesWrap.appendChild(chip);
+        });
+        cell.appendChild(citesWrap);
+      }
+
+      grid.appendChild(cell);
+    });
+
+    card.appendChild(grid);
+    scrollToBottom();
+  }
+
+  async function submitComparison(question) {
+    state.isSending = true;
+    state.messageCount += 1;
+    updateConversationVisibility();
+
+    els.questionInput.value = '';
+    autoResizeTextarea();
+
+    appendUserMessage('Porównanie dokumentów: ' + question);
+    const loadingHandle = appendLoadingCard();
+
+    try {
+      const response = await apiFetch('/api/compare', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          question: question,
+          document_ids: getEffectiveDocumentIds(),
+          top_k_per_doc: 2,
+        }),
+      });
+
+      const data = await parseJsonSafe(response);
+
+      if (response.status === 429) {
+        const retryAfter =
+          (data && data.retry_after_seconds) ||
+          Number(response.headers.get('Retry-After')) ||
+          30;
+        const detail = extractErrorDetail(
+          data,
+          'Osiągnięto limit zapytań na minutę. Odczekaj do zakończenia odliczania.'
+        );
+        if (data && data.rate_limit) {
+          applyRateLimitData(data.rate_limit);
+        }
+        startRateLockout(retryAfter, detail);
+        renderErrorIntoCard(
+          loadingHandle.card,
+          'Limit zapytań (HTTP 429)',
+          detail + ' Możesz ponowić porównanie za ' + formatSecondsShort(retryAfter) + '.'
+        );
+        els.questionInput.value = question;
+        autoResizeTextarea();
+        return;
+      }
+
+      if (!response.ok) {
+        const errDetail = extractErrorDetail(
+          data,
+          'Nie udało się porównać dokumentów (HTTP ' + response.status + ').'
+        );
+        renderErrorIntoCard(loadingHandle.card, 'Błąd porównania dokumentów', errDetail);
+        showToast(errDetail, 'error');
+        return;
+      }
+
+      const compareData = data || {};
+      if (compareData.rate_limit) {
+        applyRateLimitData(compareData.rate_limit);
+      }
+
+      state.conversation.push({
+        type: 'compare',
+        timestamp: new Date(),
+        question: question,
+        latency_ms: compareData.latency_ms,
+        compared_count: Number(compareData.compared_count) || 0,
+        matched_documents: Number(compareData.matched_documents) || 0,
+        items: Array.isArray(compareData.items) ? compareData.items : [],
+      });
+      updateExportButton();
+      renderCompareIntoCard(loadingHandle.card, compareData, question);
+    } catch (_err) {
+      renderErrorIntoCard(
+        loadingHandle.card,
+        'Błąd połączenia',
+        'Nie udało się połączyć z serwerem aplikacji podczas porównywania dokumentów.'
+      );
+      showToast('Błąd sieci podczas porównywania dokumentów.', 'error');
+    } finally {
+      state.isSending = false;
+      updateSendControls();
+    }
+  }
+
   function updateSendControls() {
     const locked = isRateLocked();
     const text = els.questionInput.value.trim();
@@ -1501,10 +1826,11 @@
       els.sendBtnLabel.textContent = 'Odczekaj ' + remSec + ' s';
     } else if (state.isSending) {
       els.sendBtn.disabled = true;
-      els.sendBtnLabel.textContent = 'Analizowanie…';
+      els.sendBtnLabel.textContent =
+        state.queryMode === 'compare' ? 'Porównywanie…' : 'Analizowanie…';
     } else {
       els.sendBtn.disabled = text.length < MIN_QUESTION_LEN || !hasSelectedDocs;
-      els.sendBtnLabel.textContent = 'Wyślij';
+      els.sendBtnLabel.textContent = state.queryMode === 'compare' ? 'Porównaj' : 'Wyślij';
     }
 
     // Disable sample prompt cards & follow-up suggestion pills while locked or sending
@@ -1554,6 +1880,11 @@
 
     if (state.selectedDocIds.size === 0) {
       showToast('Zaznacz przynajmniej jeden dokument PDF w panelu bocznym.', 'warning');
+      return;
+    }
+
+    if (state.queryMode === 'compare') {
+      await submitComparison(question);
       return;
     }
 
@@ -1746,6 +2077,51 @@
     ];
 
     state.conversation.forEach(function (entry, idx) {
+      if (entry.type === 'compare') {
+        lines.push(
+          '## Porównanie ' + (idx + 1) + ' (' + formatTimeStamp(entry.timestamp) + ')'
+        );
+        lines.push('');
+        lines.push('**Temat porównania:** ' + entry.question);
+        lines.push('');
+        lines.push(
+          '- **Porównano dokumentów:** ' +
+            entry.compared_count +
+            ' (znaleziono w ' +
+            entry.matched_documents +
+            ')' +
+            (typeof entry.latency_ms === 'number'
+              ? ' · ' + Math.round(entry.latency_ms) + ' ms'
+              : '')
+        );
+        lines.push('');
+        (entry.items || []).forEach(function (item) {
+          const conf = item.found
+            ? 'Znaleziono — pewność ' + formatScorePercent(item.confidence_score)
+            : 'Brak wzmianki';
+          lines.push('### ' + (item.filename || 'Dokument PDF') + ' (' + conf + ')');
+          lines.push('');
+          lines.push(item.summary || '_Brak wzmianki w tym dokumencie._');
+          lines.push('');
+          if (item.citations && item.citations.length > 0) {
+            item.citations.forEach(function (cit) {
+              lines.push(
+                '- **[' +
+                  (cit.filename || item.filename || 'Dokument PDF') +
+                  ', str. ' +
+                  (cit.page_number || '?') +
+                  ']** — trafność ' +
+                  formatScorePercent(cit.score)
+              );
+            });
+            lines.push('');
+          }
+        });
+        lines.push('---');
+        lines.push('');
+        return;
+      }
+
       lines.push('## Pytanie ' + (idx + 1) + ' (' + formatTimeStamp(entry.timestamp) + ')');
       lines.push('');
       lines.push('**Pytanie:** ' + entry.question);
@@ -2020,6 +2396,7 @@
     closeApiDrawer();
     closeMobileSidebar();
     closeAnalyticsModal();
+    closeSummaryModal();
 
     const docObj = state.documents.find(function (d) {
       return d.id === docId;
@@ -2089,8 +2466,12 @@
     if (resetInput && els.docSearchInput) {
       els.docSearchInput.value = '';
     }
+    const hasInput = Boolean(els.docSearchInput && els.docSearchInput.value.length > 0);
     if (els.docSearchClear) {
-      els.docSearchClear.hidden = !(els.docSearchInput && els.docSearchInput.value.length > 0);
+      els.docSearchClear.hidden = !hasInput;
+    }
+    if (els.docSearchKbd) {
+      els.docSearchKbd.hidden = hasInput;
     }
     if (els.docSearchMeta) {
       els.docSearchMeta.hidden = true;
@@ -2104,8 +2485,12 @@
 
   async function runDocumentSearch(rawQuery) {
     const query = String(rawQuery || '').trim();
+    const hasInput = Boolean(els.docSearchInput && els.docSearchInput.value.length > 0);
     if (els.docSearchClear) {
-      els.docSearchClear.hidden = !(els.docSearchInput && els.docSearchInput.value.length > 0);
+      els.docSearchClear.hidden = !hasInput;
+    }
+    if (els.docSearchKbd) {
+      els.docSearchKbd.hidden = hasInput;
     }
     if (query.length < 2) {
       clearDocumentSearch(false);
@@ -2233,8 +2618,12 @@
   }
 
   function scheduleDocumentSearch(rawValue) {
+    const hasVal = Boolean(rawValue && rawValue.length > 0);
     if (els.docSearchClear) {
-      els.docSearchClear.hidden = !rawValue || rawValue.length === 0;
+      els.docSearchClear.hidden = !hasVal;
+    }
+    if (els.docSearchKbd) {
+      els.docSearchKbd.hidden = hasVal;
     }
     if (state.searchDebounceId) {
       window.clearTimeout(state.searchDebounceId);
@@ -2367,6 +2756,7 @@
     closeApiDrawer();
     closeMobileSidebar();
     closePageInspector();
+    closeSummaryModal();
     state.analyticsOpen = true;
     els.analyticsModal.hidden = false;
     if (els.analyticsBtn) {
@@ -2383,6 +2773,242 @@
     if (els.analyticsBtn) {
       els.analyticsBtn.setAttribute('aria-expanded', 'false');
     }
+  }
+
+  /* ==========================================================================
+     v1.3.0: Document Summary & Key Fact Extraction Modal ("Analiza dokumentu")
+     ========================================================================== */
+
+  const FACT_CATEGORY_LABELS = {
+    kwota: 'Kwota',
+    procent: 'Procent',
+    termin: 'Termin / SLA',
+    kontakt: 'Kontakt',
+    standard: 'Standard',
+  };
+
+  function renderSummaryData(data, doc) {
+    els.summaryModalContent.replaceChildren();
+    if (!data || typeof data !== 'object') return;
+
+    const pages = Number(data.page_count) || (doc && doc.page_count) || 0;
+    const words = Number(data.word_count) || 0;
+    const readMin = Math.max(1, Number(data.estimated_read_minutes) || 1);
+
+    els.summaryModalTitle.textContent = data.filename || (doc && doc.filename) || 'Analiza dokumentu';
+    els.summaryModalStats.textContent =
+      pages + ' str. · ~' + words + ' słów · ~' + readMin + ' min czytania';
+
+    // 1. Extracted facts section
+    const factsSection = document.createElement('section');
+    factsSection.className = 'summary-section';
+    const factsTitle = document.createElement('h3');
+    factsTitle.className = 'drawer-section-title';
+    factsTitle.textContent = 'Kluczowe dane i parametry';
+    factsSection.appendChild(factsTitle);
+
+    const facts = Array.isArray(data.extracted_facts) ? data.extracted_facts : [];
+    if (facts.length > 0) {
+      const grid = document.createElement('div');
+      grid.className = 'facts-grid';
+      facts.forEach(function (fact) {
+        const cat = String(fact.category || 'standard').toLowerCase();
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'fact-chip fact-' + cat;
+        chip.title = 'Kliknij, aby otworzyć stronę ' + (fact.page_number || 1) + ' z podświetleniem';
+
+        const catSpan = document.createElement('span');
+        catSpan.className = 'fact-cat';
+        catSpan.textContent = FACT_CATEGORY_LABELS[cat] || cat;
+
+        const valSpan = document.createElement('span');
+        valSpan.className = 'fact-val mono-num';
+        valSpan.textContent = String(fact.value || '');
+
+        const pageSpan = document.createElement('span');
+        pageSpan.className = 'fact-page mono-num';
+        pageSpan.textContent = 'str. ' + (fact.page_number || 1);
+
+        chip.appendChild(catSpan);
+        chip.appendChild(valSpan);
+        chip.appendChild(pageSpan);
+
+        chip.addEventListener('click', function () {
+          closeSummaryModal();
+          openPageInspector(
+            data.document_id || (doc && doc.id),
+            fact.page_number || 1,
+            data.filename || (doc && doc.filename),
+            String(fact.value || '')
+          );
+        });
+        grid.appendChild(chip);
+      });
+      factsSection.appendChild(grid);
+    } else {
+      const emptyFacts = document.createElement('p');
+      emptyFacts.className = 'analytics-empty-note';
+      emptyFacts.textContent = 'Nie wykryto ustrukturyzowanych kwot, terminów ani standardów.';
+      factsSection.appendChild(emptyFacts);
+    }
+    els.summaryModalContent.appendChild(factsSection);
+
+    // 2. Per-page highlights section
+    const hlSection = document.createElement('section');
+    hlSection.className = 'summary-section';
+    const hlTitle = document.createElement('h3');
+    hlTitle.className = 'drawer-section-title';
+    hlTitle.textContent = 'Najważniejsze punkty wg stron';
+    hlSection.appendChild(hlTitle);
+
+    const highlights = Array.isArray(data.key_highlights) ? data.key_highlights : [];
+    if (highlights.length > 0) {
+      const list = document.createElement('ul');
+      list.className = 'highlights-list';
+      highlights.forEach(function (hl) {
+        const li = document.createElement('li');
+        li.className = 'highlight-row';
+
+        const pBtn = document.createElement('button');
+        pBtn.type = 'button';
+        pBtn.className = 'highlight-page-btn mono-num';
+        pBtn.appendChild(createIcon('icon-bookmark', 'icon-xs'));
+        const pSpan = document.createElement('span');
+        pSpan.textContent = 'Strona ' + (hl.page_number || 1);
+        pBtn.appendChild(pSpan);
+        pBtn.title = 'Otwórz stronę ' + (hl.page_number || 1) + ' w podglądzie';
+        pBtn.addEventListener('click', function () {
+          closeSummaryModal();
+          openPageInspector(
+            data.document_id || (doc && doc.id),
+            hl.page_number || 1,
+            data.filename || (doc && doc.filename),
+            String(hl.text || '').slice(0, 120)
+          );
+        });
+
+        const textP = document.createElement('p');
+        textP.className = 'highlight-text';
+        textP.textContent = String(hl.text || '');
+
+        li.appendChild(pBtn);
+        li.appendChild(textP);
+        list.appendChild(li);
+      });
+      hlSection.appendChild(list);
+    } else {
+      const emptyHl = document.createElement('p');
+      emptyHl.className = 'analytics-empty-note';
+      emptyHl.textContent = 'Brak wyodrębnionych punktów kluczowych.';
+      hlSection.appendChild(emptyHl);
+    }
+    els.summaryModalContent.appendChild(hlSection);
+
+    // 3. Suggested starter questions for this document
+    const questions = Array.isArray(data.suggested_questions)
+      ? data.suggested_questions.filter(function (q) {
+          return typeof q === 'string' && q.trim().length > 0;
+        })
+      : [];
+    if (questions.length > 0) {
+      const qSection = document.createElement('section');
+      qSection.className = 'summary-section';
+      const qTitle = document.createElement('h3');
+      qTitle.className = 'drawer-section-title';
+      qTitle.textContent = 'Proponowane pytania do tego dokumentu';
+      qSection.appendChild(qTitle);
+
+      const qList = document.createElement('div');
+      qList.className = 'followups-list';
+      questions.forEach(function (qText) {
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        pill.className = 'followup-pill';
+        pill.appendChild(createIcon('icon-corner-down-right', 'icon-xs'));
+        const span = document.createElement('span');
+        span.textContent = qText;
+        pill.appendChild(span);
+        pill.addEventListener('click', function () {
+          const targetId = data.document_id || (doc && doc.id);
+          closeSummaryModal();
+          if (targetId) {
+            state.selectedDocIds = new Set([targetId]);
+            renderDocuments();
+          }
+          setQueryMode('ask');
+          submitQuestion(qText);
+        });
+        qList.appendChild(pill);
+      });
+      qSection.appendChild(qList);
+      els.summaryModalContent.appendChild(qSection);
+    }
+  }
+
+  async function openSummaryModal(doc) {
+    if (!doc || !doc.id) return;
+    closeApiDrawer();
+    closeMobileSidebar();
+    closePageInspector();
+    closeAnalyticsModal();
+
+    state.summaryOpen = true;
+    els.summaryModal.hidden = false;
+    els.summaryModalTitle.textContent = doc.filename || 'Analiza dokumentu';
+    els.summaryModalStats.textContent = 'Analizowanie zawartości i ekstrakcja kluczowych danych…';
+
+    els.summaryModalContent.replaceChildren();
+    const loadingDiv = document.createElement('div');
+    loadingDiv.className = 'page-paper-loading';
+    const spinner = document.createElement('span');
+    spinner.className = 'spinner';
+    spinner.setAttribute('aria-hidden', 'true');
+    const loadingLabel = document.createElement('span');
+    loadingLabel.textContent = 'Przygotowywanie streszczenia dokumentu…';
+    loadingDiv.appendChild(spinner);
+    loadingDiv.appendChild(loadingLabel);
+    els.summaryModalContent.appendChild(loadingDiv);
+
+    els.summaryModalClose.focus();
+
+    try {
+      const response = await apiFetch(
+        '/api/documents/' + encodeURIComponent(doc.id) + '/summary',
+        { headers: { Accept: 'application/json' } }
+      );
+      const data = await parseJsonSafe(response);
+      if (!state.summaryOpen) return;
+
+      if (!response.ok || !data) {
+        els.summaryModalStats.textContent = 'Nie udało się przeanalizować dokumentu';
+        els.summaryModalContent.replaceChildren();
+        const errDiv = document.createElement('div');
+        errDiv.className = 'page-paper-error';
+        errDiv.textContent = extractErrorDetail(
+          data,
+          'Nie udało się wygenerować podsumowania dokumentu.'
+        );
+        els.summaryModalContent.appendChild(errDiv);
+        return;
+      }
+
+      renderSummaryData(data, doc);
+    } catch (_err) {
+      if (!state.summaryOpen) return;
+      els.summaryModalStats.textContent = 'Błąd połączenia';
+      els.summaryModalContent.replaceChildren();
+      const errDiv = document.createElement('div');
+      errDiv.className = 'page-paper-error';
+      errDiv.textContent = 'Błąd sieci podczas pobierania streszczenia dokumentu.';
+      els.summaryModalContent.appendChild(errDiv);
+    }
+  }
+
+  function closeSummaryModal() {
+    if (!state.summaryOpen) return;
+    state.summaryOpen = false;
+    els.summaryModal.hidden = true;
   }
 
   /* ==========================================================================
@@ -2475,6 +3101,30 @@
       });
     }
 
+    // Summary modal controls
+    if (els.summaryModalClose) {
+      els.summaryModalClose.addEventListener('click', closeSummaryModal);
+    }
+    if (els.summaryModal) {
+      els.summaryModal.addEventListener('click', function (event) {
+        if (event.target === els.summaryModal) {
+          closeSummaryModal();
+        }
+      });
+    }
+
+    // Composer mode toggle (Zapytaj AI vs Porównaj dokumenty)
+    if (els.modeAskBtn) {
+      els.modeAskBtn.addEventListener('click', function () {
+        setQueryMode('ask');
+      });
+    }
+    if (els.modeCompareBtn) {
+      els.modeCompareBtn.addEventListener('click', function () {
+        setQueryMode('compare');
+      });
+    }
+
     // Page Inspector modal controls
     els.pageModalClose.addEventListener('click', closePageInspector);
     els.pageModal.addEventListener('click', function (event) {
@@ -2512,7 +3162,27 @@
     });
 
     document.addEventListener('keydown', function (event) {
+      if ((event.ctrlKey || event.metaKey) && String(event.key || '').toLowerCase() === 'k') {
+        event.preventDefault();
+        closeSummaryModal();
+        closeAnalyticsModal();
+        closePageInspector();
+        closeApiDrawer();
+        if (window.innerWidth <= 960 && !els.sidebar.classList.contains('is-open')) {
+          openMobileSidebar();
+        }
+        if (els.docSearchInput) {
+          els.docSearchInput.focus();
+          els.docSearchInput.select();
+        }
+        return;
+      }
+
       if (event.key === 'Escape') {
+        if (state.summaryOpen) {
+          closeSummaryModal();
+          return;
+        }
         if (state.analyticsOpen) {
           closeAnalyticsModal();
           return;
